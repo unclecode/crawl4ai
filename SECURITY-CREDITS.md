@@ -42,3 +42,4 @@ We thank the following security researchers for their responsible disclosure:
 | TheCyberMessi | GitHub: [TheCyberMessi](https://github.com/TheCyberMessi) | Request body-size limit skipped for chunked bodies on the Docker server (0.9.6) | 2026-11-17 |
 | TheCyberMessi | GitHub: [TheCyberMessi](https://github.com/TheCyberMessi) | Declarative hooks kept on the pooled crawler and run on later callers' crawls on the Docker server (0.9.6) | 2026-11-17 |
 | TheCyberMessi | GitHub: [TheCyberMessi](https://github.com/TheCyberMessi) | Rejected requests kept in the Docker server's active-request monitor (0.9.6) | 2026-11-17 |
+| Lintsure Security Team | GitHub: [lintsure](https://github.com/lintsure) | Legacy CloudCrawlerStrategy sending crawl URLs over plain HTTP to a retired endpoint (0.9.6) | 2026-11-23 |
