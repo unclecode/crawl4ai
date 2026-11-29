@@ -71,6 +71,61 @@ class TestBM25ContentFilter:
         assert "long paragraph" in " ".join(contents).lower()
         assert "navigation" not in " ".join(contents).lower()
 
+    def test_unspaced_cjk_query(self):
+        """BM25 should match query terms inside unspaced CJK text."""
+        html = """
+        <html><body>
+            <p>纪念孙中山先生诞辰160周年大会在京举行，发表重要讲话。</p>
+            <p>天气预报：明天多云。</p>
+            <p>交通提示：地铁正常运营。</p>
+        </body></html>
+        """
+        filter = BM25ContentFilter(
+            user_query="孙中山 诞辰160周年 讲话",
+            bm25_threshold=0.01,
+            use_stemming=False,
+        )
+
+        contents = filter.filter_content(html)
+        combined = " ".join(contents)
+
+        assert "孙中山" in combined
+        assert "天气预报" not in combined
+        assert "交通提示" not in combined
+
+    def test_unspaced_cjk_query_without_ascii_tokens(self):
+        """Two-character CJK bigrams must survive token cleaning."""
+        html = """
+        <html><body>
+            <p>纪念孙中山先生诞辰160周年大会在京举行，发表重要讲话。</p>
+            <p>天气预报：明天多云。</p>
+            <p>交通提示：地铁正常运营。</p>
+        </body></html>
+        """
+        filter = BM25ContentFilter(
+            user_query="孙中山 讲话",
+            bm25_threshold=0.01,
+            use_stemming=False,
+        )
+
+        contents = filter.filter_content(html)
+        combined = " ".join(contents)
+
+        assert "孙中山" in combined
+        assert "天气预报" not in combined
+        assert "交通提示" not in combined
+
+        stemmed = BM25ContentFilter(
+            user_query="孙中山 讲话",
+            bm25_threshold=0.01,
+            use_stemming=True,
+        ).filter_content(html)
+        combined_stemmed = " ".join(stemmed)
+
+        assert "孙中山" in combined_stemmed
+        assert "天气预报" not in combined_stemmed
+        assert "交通提示" not in combined_stemmed
+
     def test_user_query_override(self, basic_html):
         """Test that user query overrides metadata extraction"""
         user_query = "specific test query"
