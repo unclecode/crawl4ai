@@ -562,6 +562,13 @@ class AsyncUrlSeeder:
 
         # Wait for all workers to finish
         await asyncio.gather(prod_task, *workers)
+
+        # Workers may exit early on max_urls while a blocked producer.put() then
+        # lands one more item. No worker is left to consume it, so discard such
+        # leftovers (one task_done per get) or queue.join() would wait forever.
+        while not queue.empty():
+            queue.get_nowait()
+            queue.task_done()
         await queue.join()  # Ensure all queued items are processed
 
         self._log("info", "Finished URL seeding for {domain}. Total URLs: {count}",
