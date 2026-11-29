@@ -248,7 +248,13 @@ class CacheValidator:
                     if total_bytes >= max_bytes:
                         break
 
-                html = content.decode('utf-8', errors='replace')
+                try:
+                    html = content.decode(
+                        response.encoding or "utf-8", errors="replace"
+                    )
+                except (LookupError, UnicodeError):
+                    # Some registered codecs cannot decode HTML text with replacement.
+                    html = content.decode("utf-8", errors="replace")
 
                 # Extract just the head section
                 head_end = html.lower().find('</head>')
