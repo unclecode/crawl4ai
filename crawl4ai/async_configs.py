@@ -569,6 +569,13 @@ def _clamp_untrusted(type_name: str, params: dict) -> dict:
                 f"schema fields of type 'regex' are not permitted on {type_name} "
                 "from an untrusted request"
             )
+    elif type_name == "RegexExtractionStrategy" and "pattern" in params:
+        # __init__ ANDs it with each built-in flag; anything but an int is a 500.
+        p = params["pattern"]
+        if not isinstance(p, int) or isinstance(p, bool):
+            raise UntrustedConfigError(
+                f"RegexExtractionStrategy pattern must be an int, got {type(p).__name__}"
+            )
     elif type_name == "LinkPreviewConfig":
         # Also no field allowlist, and each link is a separate outbound fetch:
         # unclamped, one request body can order millions of them at any
