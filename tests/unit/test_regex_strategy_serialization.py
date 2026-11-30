@@ -67,3 +67,19 @@ def test_default_strategy_still_dumps_no_params():
     dumped = CrawlerRunConfig(extraction_strategy=RegexExtractionStrategy()).dump()
 
     assert dumped["params"]["extraction_strategy"]["params"] == {}
+
+
+@pytest.mark.parametrize("bad", ["x", [1], {"a": 1}, True], ids=["str", "list", "dict", "bool"])
+def test_untrusted_non_int_pattern_is_refused(bad):
+    wire = {"type": "CrawlerRunConfig", "params": {"extraction_strategy": {
+        "type": "RegexExtractionStrategy", "params": {"pattern": bad}}}}
+    with pytest.raises(UntrustedConfigError):
+        CrawlerRunConfig.load(wire, provenance=Provenance.UNTRUSTED)
+
+
+def test_dump_holds_plain_int_pattern():
+    strategy = RegexExtractionStrategy(pattern=RegexExtractionStrategy.Email)
+    pattern = CrawlerRunConfig(extraction_strategy=strategy).dump()[
+        "params"]["extraction_strategy"]["params"]["pattern"]
+
+    assert type(pattern) is int
