@@ -536,7 +536,7 @@ class BM25ContentFilter(RelevantContentFilter):
                 seen_texts.add(chunk)
                 unique_candidates.append((index, chunk, tag))
 
-        return [self.clean_element(tag) for _, _, tag in unique_candidates]
+        return [chunk for _, chunk, _ in unique_candidates]
 
 
 class PruningContentFilter(RelevantContentFilter):

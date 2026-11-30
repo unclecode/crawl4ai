@@ -71,6 +71,23 @@ class TestBM25ContentFilter:
         assert "long paragraph" in " ".join(contents).lower()
         assert "navigation" not in " ".join(contents).lower()
 
+    def test_returns_scored_text_not_closing_element(self):
+        """The selected chunk, not the tag that flushed it, should be returned."""
+        html = """
+        <html><body>
+            <p>Archimedes was killed by a Roman soldier.<font>4</font></p>
+            <p>Weather tomorrow is cloudy.</p>
+        </body></html>
+        """
+        filter = BM25ContentFilter(
+            user_query="Archimedes", bm25_threshold=0, use_stemming=False
+        )
+
+        contents = filter.filter_content(html)
+
+        assert contents
+        assert "Archimedes was killed by a Roman soldier" in contents[0]
+
     def test_user_query_override(self, basic_html):
         """Test that user query overrides metadata extraction"""
         user_query = "specific test query"
