@@ -2655,12 +2655,21 @@ class RegexExtractionStrategy(ExtractionStrategy):
     ) -> None:
         """
         Args:
-            patterns: Custom patterns overriding or extending defaults.
-                      Dict[label, regex] or list[tuple(label, regex)].
+            pattern: Built-in patterns to use, OR-ed flags (e.g. Email | Url).
+            custom: Custom patterns overriding or extending the built-ins.
+                    Dict[label, regex] or list[tuple(label, regex)].
             input_format: "html", "markdown" or "text".
             **kwargs: Forwarded to ExtractionStrategy.
         """
         super().__init__(input_format=input_format, **kwargs)
+
+        # Keep the constructor arguments: to_serializable_dict() reads them
+        # back by name, so without them CrawlerRunConfig.dump() (and the Docker
+        # client) sent this strategy with no patterns at all.
+        if custom is not None and not isinstance(custom, dict):
+            custom = list(custom)
+        self.pattern = int(pattern)  # plain int, so dump() needs no enum
+        self.custom = custom
 
         # 1️⃣  take only the requested built-ins
         merged: Dict[str, str] = {
