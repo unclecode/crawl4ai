@@ -57,6 +57,42 @@ async def test_cached_markdown_preserves_all_variants(database, raw_markdown):
 
 
 @pytest.mark.asyncio
+async def test_cached_markdown_with_shared_raw_content_survives_reopen(
+    database, monkeypatch
+):
+    raw_markdown = "# Shared page"
+    cached = {
+        f"https://example.com/{topic}": MarkdownGenerationResult(
+            raw_markdown=raw_markdown,
+            markdown_with_citations=f"{topic} ⟨1⟩",
+            references_markdown=f"⟨1⟩ https://example.com/source/{topic}",
+            fit_markdown=topic,
+            fit_html=f"<p>{topic}</p>",
+        )
+        for topic in ("first", "second")
+    }
+    for url, markdown in cached.items():
+        await database.acache_url(
+            CrawlResult(
+                url=url, html="<p>Shared page</p>", success=True, markdown=markdown
+            )
+        )
+    await database.cleanup()
+
+    monkeypatch.setattr("crawl4ai.async_database.DB_PATH", database.db_path)
+    reopened = AsyncDatabaseManager()
+    monkeypatch.setattr(reopened.version_manager, "needs_update", lambda: False)
+    try:
+        for url, markdown in cached.items():
+            restored = await reopened.aget_cached_url(url)
+            assert restored is not None
+            assert restored.markdown is not None
+            assert restored.markdown.model_dump() == markdown.model_dump()
+    finally:
+        await reopened.cleanup()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "content_filter",
     [
