@@ -20,7 +20,10 @@ def _score(class_attr):
 
 @pytest.mark.parametrize(
     "class_attr",
-    ["ad-slot", "sidebar-ad", "ads", "ad1", "adContainer", "googleAd", "adwrap", "text-link ad"],
+    [
+        "ad-slot", "sidebar-ad", "ads", "ad1", "adContainer", "googleAd", "adwrap", "text-link ad",
+        "ad300x250", "adsbox", "adframe", "adwords", "adtech", "adx",
+    ],
 )
 def test_ad_class_loses_a_point(class_attr):
     assert _score(class_attr) == _score("") - 1.0
@@ -28,7 +31,10 @@ def test_ad_class_loses_a_point(class_attr):
 
 @pytest.mark.parametrize(
     "class_attr",
-    ["breadcrumb", "header-link", "badge", "download-btn", "loading", "read-more", "ad-free", "headLine"],
+    [
+        "breadcrumb", "header-link", "badge", "download-btn", "loading", "read-more", "headLine",
+        "ad-free", "ad_free", "ad-free-cta", "ad-free_cta", "ad-hoc_test", "address", "admin", "add-to-cart",
+    ],
 )
 def test_class_containing_ad_letters_keeps_its_score(class_attr):
     assert _score(class_attr) == _score("")

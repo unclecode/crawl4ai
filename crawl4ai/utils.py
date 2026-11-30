@@ -3435,10 +3435,11 @@ def extract_page_context(page_title: str, headlines_text: str, meta_description:
     return context
 
 
-# An "ad" class word (ad, ads, ad1, adwrap, advert, ...), but not ad-hoc or ad-free
+# An "ad" class word (ad, ads, ad1, ad300x250, adwrap, advert, ...), but not ad-hoc or ad-free
 _AD_CLASS_RE = re.compile(
-    r'(?:^|[\s_-])ad(?:s(?:ense|bygoogle)?|v(?:ert\w*)?|box|slot|unit|wrap\w*|holder|zone'
-    r'|block|space|container|server|mob|\d+)?(?![^\s_-])(?![\s_-](?:hoc|free)\b)'
+    r'(?:^|[\s_-])ad(?:s\w*|v(?:ert\w*)?|box|slot|unit|wrap\w*|holder|zone|block|space'
+    r'|container|server|mob|frame|words|tech|x|\d+(?:x\d+)?)?(?![^\s_-])'
+    r'(?![\s_-](?:hoc|free)(?![^\s_-]))'
 )
 
 
