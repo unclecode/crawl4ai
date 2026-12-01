@@ -1647,7 +1647,7 @@ class BrowserManager:
         Returns:
             (page, context): The Page and its BrowserContext
         """
-        self._cleanup_expired_sessions()
+        await self._cleanup_expired_sessions()
 
         # If a session_id is provided and we already have it, reuse that page + context
         if crawlerRunConfig.session_id and crawlerRunConfig.session_id in self.sessions:
@@ -2053,8 +2053,12 @@ class BrowserManager:
             if len(self._pending_cleanup) < self._max_pending_browsers:
                 self._cleanup_slot_available.set()
 
-    def _cleanup_expired_sessions(self):
-        """Clean up expired sessions based on TTL."""
+    async def _cleanup_expired_sessions(self):
+        """Clean up expired sessions based on TTL.
+
+        Awaited (not fire-and-forget) so get_page() never hands out an
+        expired session's page while a background kill is closing it.
+        """
         current_time = time.time()
         expired_sessions = [
             sid
@@ -2062,7 +2066,7 @@ class BrowserManager:
             if current_time - last_used > self.session_ttl
         ]
         for sid in expired_sessions:
-            asyncio.create_task(self.kill_session(sid))
+            await self.kill_session(sid)
 
     async def close(self):
         """Close all browser resources and clean up."""

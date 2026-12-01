@@ -236,7 +236,7 @@ async def test_managed_browser_gives_each_partition_its_own_context(monkeypatch)
     monkeypatch.setattr(bm, "setup_context", noop)
     monkeypatch.setattr(bm, "_apply_stealth_to_page", noop)
     monkeypatch.setattr(bm, "_maybe_bump_browser_version", noop)
-    monkeypatch.setattr(bm, "_cleanup_expired_sessions", lambda: None)
+    monkeypatch.setattr(bm, "_cleanup_expired_sessions", noop)
 
     cfg = CrawlerRunConfig()
     _, a1 = await _in("alice", lambda: bm.get_page(cfg))
