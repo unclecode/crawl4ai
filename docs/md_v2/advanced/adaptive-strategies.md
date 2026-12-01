@@ -236,11 +236,11 @@ results = await asyncio.gather(*tasks)
 
 ### Enable Verbose Logging
 
-```python
-import logging
+`AdaptiveCrawler` takes no `verbose` argument. The crawls it runs are logged by the crawler's logger, which `BrowserConfig(verbose=True)` turns on (it is on by default):
 
-logging.basicConfig(level=logging.DEBUG)
-adaptive = AdaptiveCrawler(crawler, config, verbose=True)
+```python
+async with AsyncWebCrawler(config=BrowserConfig(verbose=True)) as crawler:
+    adaptive = AdaptiveCrawler(crawler, config)
 ```
 
 ### Analyze Crawl Patterns
