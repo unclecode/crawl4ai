@@ -3247,7 +3247,7 @@ def preprocess_html_for_schema(html_content, text_threshold=100, attr_value_thre
                 element.tail = element.tail.strip()[:text_threshold] + '...'
 
         # 4. Detect duplicates and drop them in a single pass
-        seen: dict[tuple, None] = {}
+        seen: dict[tuple, Any] = {}                         # signature -> first element
         for el in list(tree.xpath('//*[@class]')):          # snapshot once, XPath is fast
             parent = el.getparent()
             if parent is None:
@@ -3264,10 +3264,15 @@ def preprocess_html_for_schema(html_content, text_threshold=100, attr_value_thre
             sig = (el.tag, cls, h.intdigest())             # tuple cheaper & hashable
 
             # ── first seen? keep – else drop ─────────────
-            if sig in seen and parent is not None:
-                parent.remove(el)                           # duplicate
+            # An element inside an identical wrapper (same tag, class and text, as React's
+            # display:contents wrappers make) is that wrapper's content, not a copy of it.
+            first = seen.get(sig)
+            if first is None:
+                seen[sig] = el
+            elif any(ancestor is first for ancestor in el.iterancestors()):
+                continue
             else:
-                seen[sig] = None
+                parent.remove(el)                           # duplicate
         
         # # 4. Find repeated patterns and keep only a few examples
         # # This is a simplistic approach - more sophisticated pattern detection could be implemented
