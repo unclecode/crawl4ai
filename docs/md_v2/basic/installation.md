@@ -103,6 +103,47 @@ sudo apt-get install -y \
     fonts-freefont-ttf
 ```
 
+## Playwright Installation Note for openSUSE
+
+If you encounter issues with Playwright installation on openSUSE, you may need to install additional dependencies:
+
+```bash
+sudo zypper install -y \
+    libopus0 \
+    libwebp7 \
+    libwebpdemux2 \
+    libenchant-2-2 \
+    libgudev-1_0-0 \
+    libsecret-1-0 \
+    libhyphen0 \
+    libgdk_pixbuf-2_0-0 \
+    Mesa-libEGL1 \
+    libnotify4 \
+    libxslt1 \
+    libevent-2_1-7 \
+    libglvnd \
+    libXcomposite1 \
+    libatk-1_0-0 \
+    libatk-bridge-2_0-0 \
+    libepoxy0 \
+    libgtk-3-0 \
+    libharfbuzz-icu0 \
+    libgstgl-1_0-0 \
+    gstreamer-plugins-good \
+    gstreamer-plugins-bad \
+    libXt6 \
+    libXaw7 \
+    xorg-x11-server-Xvfb \
+    google-noto-coloremoji-fonts \
+    libfontconfig1 \
+    libfreetype6 \
+    xorg-x11-fonts \
+    liberation-fonts \
+    ipa-gothic-fonts \
+    wqy-zenhei-fonts \
+    gnu-free-fonts
+```
+
 ## Option 2: Using Docker (Coming Soon)
 
 Docker support for Crawl4AI is currently in progress and will be available soon. This will allow you to run Crawl4AI in a containerized environment, ensuring consistency across different systems.
