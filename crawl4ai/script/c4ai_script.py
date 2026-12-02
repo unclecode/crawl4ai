@@ -370,7 +370,6 @@ class Compiler:
         return out
 
     def _apply_set_vars(self,ir):
-        def sub(s): return re.sub(r"\$(\w+)",lambda m:str(self.vars.get(m.group(1),m.group(0))) ,s) if isinstance(s,str) else s
         out=[]
         for c in ir:
             if isinstance(c,Cmd):
@@ -378,10 +377,29 @@ class Compiler:
                     # Store variable
                     self.vars[c.args[0].lstrip('$')]=c.args[1]
                 else:
-                    # Apply variable substitution to commands that use them
-                    if c.op in("TYPE","EVAL","SET"): c.args=[sub(a) for a in c.args]
-                    out.append(c)
+                    out.append(self._sub_vars(c))
         return out
+
+    def _sub_vars(self,c):
+        """Return a copy of c with $variables replaced by their current values.
+
+        Never change c in place: a procedure body is shared by every call.
+        IF and REPEAT are walked so the command they wrap, or the procedure
+        they call, gets the values set at that point of the script.
+        """
+        def sub(s): return re.sub(r"\$(\w+)",lambda m:str(self.vars.get(m.group(1),m.group(0))) ,s) if isinstance(s,str) else s
+        if not isinstance(c,Cmd): return c
+        if c.op in("TYPE","EVAL","SET"): return Cmd(c.op,[sub(a) for a in c.args])
+        if c.op=="IF":
+            cond,then_cmd,else_cmd=c.args
+            return Cmd("IF",[cond,self._sub_vars(then_cmd),self._sub_vars(else_cmd)])
+        if c.op=="REPEAT":
+            cmd,count=c.args
+            return Cmd("REPEAT",[self._sub_vars(cmd),count])
+        if c.op=="CALL" and c.args[0] in self.procs:
+            # Called from IF/REPEAT: expand the body here, with this point's values.
+            return [self._sub_vars(b) for b in self._inline_calls(self.procs[c.args[0]].body)]
+        return c
 
     # JS emitter
     def _emit_js(self, cmd: Cmd) -> str:
@@ -605,6 +623,10 @@ class Compiler:
         if not cmd:
             return ""
         
+        if isinstance(cmd, list):
+            # A procedure body already expanded by _sub_vars
+            return "\n".join([self._handle_cmd_or_proc(c) for c in cmd if c.op != "NOP"])
+
         if isinstance(cmd, Cmd):
             if cmd.op == "CALL":
                 # Inline the procedure
