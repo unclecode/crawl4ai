@@ -1930,10 +1930,14 @@ In this scenario, use your best judgment to generate the schema. You need to exa
                     schema, orig_html, schema_type,
                     expected_fields=expected_fields,
                 )
-                if best_result is None or vr["populated_fields"] > best_result["populated_fields"]:
-                    best_result = vr
                 if vr["success"]:
+                    best_result = vr
                     break
+                if (
+                    best_result is None
+                    or vr["populated_fields"] > best_result["populated_fields"]
+                ):
+                    best_result = vr
 
             if best_result["success"]:
                 return schema
