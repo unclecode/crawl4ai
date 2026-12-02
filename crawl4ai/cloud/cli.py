@@ -223,7 +223,8 @@ def profiles_cmd():
 def upload_cmd(profile_name: str, name: str, level: str, no_shrink: bool):
     """Upload a browser profile to Crawl4AI Cloud.
 
-    The profile will be shrunk to remove caches before uploading.
+    A temporary copy is shrunk to remove caches before upload, leaving the local
+    profile unchanged. A shrink failure aborts the upload.
     Use --no-shrink to upload the profile as-is.
 
     Examples:
@@ -246,6 +247,8 @@ def upload_cmd(profile_name: str, name: str, level: str, no_shrink: bool):
         sys.exit(1)
 
     cloud_name = name or profile_name
+    profile_to_upload = Path(profile_path)
+    profile_staging_dir = None
 
     console.print(f"\n[cyan]Uploading profile:[/cyan] {profile_name}")
     console.print(f"[cyan]Cloud name:[/cyan] {cloud_name}")
@@ -253,26 +256,38 @@ def upload_cmd(profile_name: str, name: str, level: str, no_shrink: bool):
     # Step 1: Shrink (unless --no-shrink)
     if not no_shrink:
         console.print(f"\n[dim][1/4] Shrinking profile ({level})...[/dim]")
+        profile_staging_dir = Path(tempfile.mkdtemp(prefix="crawl4ai_profile_staging_"))
+        staged_profile_path = profile_staging_dir / profile_to_upload.name
         try:
-            result = profiler.shrink(profile_name, ShrinkLevel(level), dry_run=False)
+            # Shrink a copy so partial failures cannot alter the local profile.
+            shutil.copytree(profile_to_upload, staged_profile_path, symlinks=True)
+            result = profiler.shrink(
+                str(staged_profile_path), ShrinkLevel(level), dry_run=False
+            )
+            if result.get("errors"):
+                raise RuntimeError("; ".join(str(error) for error in result["errors"]))
+            profile_to_upload = staged_profile_path
             console.print(f"      Freed: {_format_size(result['bytes_freed'])}")
             if result.get("size_after"):
                 console.print(f"      Size: {_format_size(result['size_after'])}")
         except Exception as e:
-            console.print(f"[yellow]Warning: Could not shrink profile: {e}[/yellow]")
+            shutil.rmtree(profile_staging_dir, ignore_errors=True)
+            console.print(f"[red]Could not shrink profile; upload aborted: {e}[/red]")
+            sys.exit(1)
     else:
         console.print("\n[dim][1/4] Skipping shrink...[/dim]")
 
     # Step 2: Package as tar.gz
     console.print("[dim][2/4] Packaging profile...[/dim]")
 
-    temp_dir = Path(tempfile.mkdtemp(prefix="crawl4ai_upload_"))
-    tar_path = temp_dir / f"{cloud_name}.tar.gz"
-
+    upload_temp_dir = None
     try:
+        upload_temp_dir = Path(tempfile.mkdtemp(prefix="crawl4ai_upload_"))
+        tar_path = upload_temp_dir / f"{cloud_name}.tar.gz"
+
         with tarfile.open(tar_path, "w:gz") as tar:
             # Add profile contents (not the directory itself)
-            for item in Path(profile_path).iterdir():
+            for item in profile_to_upload.iterdir():
                 tar.add(item, arcname=item.name)
 
         size_bytes = tar_path.stat().st_size
@@ -287,12 +302,14 @@ def upload_cmd(profile_name: str, name: str, level: str, no_shrink: bool):
                 headers={"X-API-Key": api_key},
                 files={"file": (f"{cloud_name}.tar.gz", f, "application/gzip")},
                 data={"name": cloud_name},
-                timeout=120.0
+                timeout=120.0,
             )
 
         if response.status_code == 409:
             console.print(f"[red]Profile '{cloud_name}' already exists in cloud.[/red]")
-            console.print("Use --name to specify a different name, or delete the existing profile first.")
+            console.print(
+                "Use --name to specify a different name, or delete the existing profile first."
+            )
             sys.exit(1)
         elif response.status_code == 400:
             error = response.json().get("detail", "Unknown error")
@@ -309,16 +326,18 @@ def upload_cmd(profile_name: str, name: str, level: str, no_shrink: bool):
         console.print("[dim][4/4] Done![/dim]")
 
         # Success output
-        console.print(Panel(
-            f"[green]Profile uploaded successfully![/green]\n\n"
-            f"Profile ID: [cyan]{profile_id}[/cyan]\n"
-            f"Name: [blue]{cloud_name}[/blue]\n"
-            f"Size: {_format_size(size_bytes)}\n\n"
-            f"[dim]Use in API:[/dim]\n"
-            f'  {{"browser_config": {{"profile_id": "{profile_id}"}}}}',
-            title="Upload Complete",
-            border_style="green"
-        ))
+        console.print(
+            Panel(
+                f"[green]Profile uploaded successfully![/green]\n\n"
+                f"Profile ID: [cyan]{profile_id}[/cyan]\n"
+                f"Name: [blue]{cloud_name}[/blue]\n"
+                f"Size: {_format_size(size_bytes)}\n\n"
+                f"[dim]Use in API:[/dim]\n"
+                f'  {{"browser_config": {{"profile_id": "{profile_id}"}}}}',
+                title="Upload Complete",
+                border_style="green",
+            )
+        )
 
         if result.get("scan_warnings"):
             console.print("\n[yellow]Scan warnings:[/yellow]")
@@ -326,8 +345,10 @@ def upload_cmd(profile_name: str, name: str, level: str, no_shrink: bool):
                 console.print(f"  - {warning}")
 
     finally:
-        # Cleanup temp directory
-        shutil.rmtree(temp_dir, ignore_errors=True)
+        if upload_temp_dir is not None:
+            shutil.rmtree(upload_temp_dir, ignore_errors=True)
+        if profile_staging_dir is not None:
+            shutil.rmtree(profile_staging_dir, ignore_errors=True)
 
 
 @profiles_cmd.command("list")
