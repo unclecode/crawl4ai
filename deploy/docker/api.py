@@ -1069,9 +1069,6 @@ async def handle_stream_crawl_request(
                 urls[0],
                 config=crawler_config,
             )
-            from governor import wall_clock_seconds
-            if wall_clock_seconds(config) > 0:
-                results_gen = _with_deadline(results_gen, wall_clock_seconds(config))
         else:
             # Default multi-URL streaming via arun_many
             dispatcher = MemoryAdaptiveDispatcher(
@@ -1085,6 +1082,10 @@ async def handle_stream_crawl_request(
                 config=config_list or crawler_config,
                 dispatcher=dispatcher
             )
+
+        from governor import wall_clock_seconds
+        if wall_clock_seconds(config) > 0:
+            results_gen = _with_deadline(results_gen, wall_clock_seconds(config))
 
         if refused:
             results_gen = _prepend_results(refused, results_gen)

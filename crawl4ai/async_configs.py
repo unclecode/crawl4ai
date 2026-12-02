@@ -581,6 +581,15 @@ def _clamp_untrusted(type_name: str, params: dict) -> dict:
             if f in params:
                 v = params[f]
                 params[f] = cap if not isinstance(v, int) or v <= 0 else min(v, cap)
+    elif type_name == "VirtualScrollConfig":
+        # No field allowlist either, and the scroll loop sleeps
+        # scroll_count * wait_after_scroll with a page held.
+        if "scroll_count" in params:
+            v = params["scroll_count"]
+            ok = isinstance(v, int) and not isinstance(v, bool) and v >= 0
+            params["scroll_count"] = min(v, _MAX_SCROLL_STEPS) if ok else _MAX_SCROLL_STEPS
+        if "wait_after_scroll" in params:
+            params["wait_after_scroll"] = _cap_delay(params["wait_after_scroll"], 0.5)
     elif type_name == "DefaultMarkdownGenerator" and "options" in params:
         options = params["options"]
         # SDK clients send the dict wrapped: {"type": "dict", "value": {...}}

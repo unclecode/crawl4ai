@@ -44,3 +44,4 @@ We thank the following security researchers for their responsible disclosure:
 | TheCyberMessi | GitHub: [TheCyberMessi](https://github.com/TheCyberMessi) | Rejected requests kept in the Docker server's active-request monitor (0.9.6) | 2026-11-17 |
 | Lintsure Security Team | GitHub: [lintsure](https://github.com/lintsure) | Legacy CloudCrawlerStrategy sending crawl URLs over plain HTTP to a retired endpoint (0.9.6) | 2026-11-23 |
 | Guo Huan | GitHub: [3urek4](https://github.com/3urek4) | Cross-origin iframe content run as JavaScript in the parent page by process_iframes, and unbounded table header colspan exhausting memory under the default config (0.9.7) | 2026-12-01 |
+| Aditay Kumar | GitHub: [adityasunny06help-coder](https://github.com/adityasunny06help-coder) | Uncapped VirtualScrollConfig holding browser pages on the Docker server, and no wall-clock deadline on multi-URL /crawl/stream (0.9.7) | 2026-12-01 |
