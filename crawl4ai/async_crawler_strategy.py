@@ -390,22 +390,36 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
                     # Generate a unique class name for this iframe
                     class_name = f"extracted-iframe-content-{i}"
 
-                    # Replace the iframe with a div containing the extracted content
-                    _iframe = iframe_content.replace("`", "\\`")
+                    # Replace the iframe with a div containing the extracted content.
+                    # The markup comes from another origin: pass it as an argument,
+                    # never as code, and drop what would run once it is in the page.
+                    # ponytail: blocklist, not a full sanitizer; Element.setHTML()
+                    # once every shipped browser has it.
                     await self.adapter.evaluate(page,
-                        f"""
-                        () => {{
-                            const iframe = document.getElementById('iframe-{i}');
+                        """
+                        ({ iframeId, html, className }) => {
+                            const iframe = document.getElementById(iframeId);
+                            if (!iframe) return;
                             const div = document.createElement('div');
                             const parser = new DOMParser();
-                            const doc = parser.parseFromString(`{_iframe}`, 'text/html');
-                            while (doc.body.firstChild) {{
+                            const doc = parser.parseFromString(html, 'text/html');
+                            doc.querySelectorAll('script, iframe, frame, object, embed, base, meta')
+                                .forEach((el) => el.remove());
+                            doc.querySelectorAll('*').forEach((el) => {
+                                for (const attr of Array.from(el.attributes)) {
+                                    if (attr.name.toLowerCase().startsWith('on')) {
+                                        el.removeAttribute(attr.name);
+                                    }
+                                }
+                            });
+                            while (doc.body.firstChild) {
                                 div.appendChild(doc.body.firstChild);
-                            }}
-                            div.className = '{class_name}';
+                            }
+                            div.className = className;
                             iframe.replaceWith(div);
-                        }}
-                    """
+                        }
+                    """,
+                        {"iframeId": f"iframe-{i}", "html": iframe_content or "", "className": class_name},
                     )
                 else:
                     self.logger.warning(
