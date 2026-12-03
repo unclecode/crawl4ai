@@ -1,4 +1,5 @@
 from .__version__ import __version__ as crawl4ai_version
+import inspect
 import os
 import re
 import sys
@@ -223,16 +224,7 @@ class AsyncWebCrawler:
         """
         Runs the crawler for a single source: URL (web, local file, or raw HTML).
 
-        Migration Guide:
-        Old way (deprecated):
-            result = await crawler.arun(
-                url="https://example.com",
-                word_count_threshold=200,
-                screenshot=True,
-                ...
-            )
-
-        New way (recommended):
+        Crawl parameters go in a CrawlerRunConfig:
             config = CrawlerRunConfig(
                 word_count_threshold=200,
                 screenshot=True,
@@ -243,7 +235,9 @@ class AsyncWebCrawler:
         Args:
             url: The URL to crawl (http://, https://, file://, or raw:)
             config: Configuration object controlling crawl behavior
-            [other parameters maintained for backwards compatibility]
+            **kwargs: Extra arguments for the scraping strategy. CrawlerRunConfig
+                parameters passed here are not applied; without a config, a warning
+                names them
 
         Returns:
             CrawlResultContainer: A single-result container that proxies
@@ -254,7 +248,21 @@ class AsyncWebCrawler:
         if not self.ready:
             await self.start()
 
-        config = config or CrawlerRunConfig()
+        if not config:
+            config = CrawlerRunConfig()
+            # kwargs never override the config
+            run_params = inspect.signature(CrawlerRunConfig).parameters
+            not_applied = sorted(kwargs.keys() & run_params.keys())
+            if not_applied:
+                self.logger.warning(
+                    message=(
+                        "arun() reads crawl parameters from "
+                        "config=CrawlerRunConfig(...) only. "
+                        f"Not applied: {', '.join(not_applied)}."
+                    ),
+                    tag="WARNING",
+                    force_verbose=True,
+                )
         if not isinstance(url, str) or not url:
             raise ValueError(
                 "Invalid URL, make sure the URL is a non-empty string")
