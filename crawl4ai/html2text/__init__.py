@@ -956,6 +956,13 @@ class HTML2Text(html.parser.HTMLParser):
                 escape_plus=self.escape_plus,
                 escape_dash=self.escape_dash,
             )
+        if (
+            self.inheader
+            and not (self.code or self.pre)
+            and (entity_char or not self.escape_snob)
+        ):
+            # Keep literal hashes from becoming an ATX heading's closing marker.
+            data = re.sub(r"(?<!\S)#(?=#*\s*$)", r"\\#", data)
         self.preceding_data = data
         self.o(data, puredata=True)
 
