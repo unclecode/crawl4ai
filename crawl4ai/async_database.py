@@ -6,6 +6,7 @@ import asyncio
 from typing import Optional, Dict
 from contextlib import asynccontextmanager
 import json
+import hashlib
 from .models import CrawlResult, MarkdownGenerationResult, StringCompatibleMarkdown
 import aiofiles
 from .async_logger import AsyncLogger
@@ -19,6 +20,20 @@ base_directory = DB_PATH = os.path.join(
 )
 os.makedirs(DB_PATH, exist_ok=True)
 DB_PATH = os.path.join(base_directory, "crawl4ai.db")
+
+
+def _cache_key(url: str) -> str:
+    """Cache row key: the URL, scoped to the caller's partition when one is set.
+
+    The Docker server sets the partition to the caller's JWT sub, so one caller's
+    signed-in page is never read or overwritten by another caller.
+    """
+    from .browser_manager import browser_context_partition  # top-level import is circular
+
+    partition = browser_context_partition.get()
+    if partition is None:
+        return url
+    return f"{hashlib.sha256(partition.encode()).hexdigest()}|{url}"
 
 
 class AsyncDatabaseManager:
@@ -301,7 +316,7 @@ class AsyncDatabaseManager:
 
         async def _get(db):
             async with db.execute(
-                "SELECT * FROM crawled_data WHERE url = ?", (url,)
+                "SELECT * FROM crawled_data WHERE url = ?", (_cache_key(url),)
             ) as cursor:
                 row = await cursor.fetchone()
                 if not row:
@@ -311,6 +326,7 @@ class AsyncDatabaseManager:
                 columns = [description[0] for description in cursor.description]
                 # Create dict from row data
                 row_dict = dict(zip(columns, row))
+                row_dict["url"] = url
 
                 # Load content from files using stored hashes
                 content_fields = {
@@ -400,7 +416,7 @@ class AsyncDatabaseManager:
             async with db.execute(
                 """SELECT url, etag, last_modified, head_fingerprint, cached_at, response_headers
                    FROM crawled_data WHERE url = ?""",
-                (url,)
+                (_cache_key(url),)
             ) as cursor:
                 row = await cursor.fetchone()
                 if not row:
@@ -408,6 +424,7 @@ class AsyncDatabaseManager:
 
                 columns = [description[0] for description in cursor.description]
                 row_dict = dict(zip(columns, row))
+                row_dict["url"] = url
 
                 # Parse response_headers JSON
                 try:
@@ -459,7 +476,7 @@ class AsyncDatabaseManager:
             if not updates:
                 return
 
-            values.append(url)
+            values.append(_cache_key(url))
             await db.execute(
                 f"UPDATE crawled_data SET {', '.join(updates)} WHERE url = ?",
                 tuple(values)
@@ -555,7 +572,7 @@ class AsyncDatabaseManager:
                     cached_at = excluded.cached_at
             """,
                 (
-                    result.url,
+                    _cache_key(result.url),
                     content_hashes["html"],
                     content_hashes["cleaned_html"],
                     content_hashes["markdown"],
