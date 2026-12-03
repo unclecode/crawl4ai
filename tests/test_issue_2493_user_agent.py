@@ -52,10 +52,9 @@ def test_default_user_agent_uses_playwright_chromium_version(monkeypatch):
     monkeypatch.setattr(
         user_agent_generator, "files", lambda package: BrowserManifest(), raising=False
     )
+    default_user_agent = DEFAULT_USER_AGENT
     if hasattr(user_agent_generator, "_load_default_user_agent"):
         default_user_agent = user_agent_generator._load_default_user_agent()
-    else:
-        default_user_agent = DEFAULT_USER_AGENT
 
     assert "Chrome/159.0.0.0" in default_user_agent
     assert UAGen.generate_client_hints(default_user_agent).startswith(
