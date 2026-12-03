@@ -1,19 +1,26 @@
 """Issue #2493: stale default User-Agent, empty sec-ch-ua, service worker UA."""
 
 import threading
+import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 import pytest
+import crawl4ai.user_agent_generator as user_agent_generator
 
 from crawl4ai import AsyncWebCrawler, BrowserConfig, CacheMode, CrawlerRunConfig
 from crawl4ai.browser_manager import BrowserManager, ManagedBrowser
 from crawl4ai.user_agent_generator import DEFAULT_USER_AGENT, UAGen
 
 FIREFOX_UA = "Mozilla/5.0 (X11; Linux x86_64; rv:130.0) Gecko/20100101 Firefox/130.0"
+DEFAULT_CHROMIUM_MAJOR = DEFAULT_USER_AGENT.split("Chrome/", 1)[1].split(".", 1)[0]
+USER_AGENT_CHROME_150 = DEFAULT_USER_AGENT.replace(
+    f"Chrome/{DEFAULT_CHROMIUM_MAJOR}.0.0.0", "Chrome/150.0.0.0"
+)
 
 
 # --- config level -----------------------------------------------------------
+
 
 def test_default_user_agent_is_well_formed():
     config = BrowserConfig()
@@ -21,6 +28,39 @@ def test_default_user_agent_is_well_formed():
     assert "(KHTML, like Gecko)" in config.user_agent
     assert "Chrome/116" not in config.user_agent
     assert config.headers["sec-ch-ua"] == config.browser_hint != ""
+
+
+def test_default_user_agent_uses_playwright_chromium_version(monkeypatch):
+    manifest = json.dumps(
+        {
+            "browsers": [
+                {"name": "chromium-headless-shell", "browserVersion": "158.0.0.0"},
+                {"name": "chromium", "browserVersion": "159.0.8154.6"},
+            ]
+        }
+    )
+
+    class BrowserManifest:
+        def joinpath(self, *parts):
+            assert parts == ("driver", "package", "browsers.json")
+            return self
+
+        def read_text(self, encoding="utf-8"):
+            assert encoding == "utf-8"
+            return manifest
+
+    monkeypatch.setattr(
+        user_agent_generator, "files", lambda package: BrowserManifest(), raising=False
+    )
+    load_default_user_agent = getattr(
+        user_agent_generator, "_load_default_user_agent", lambda: DEFAULT_USER_AGENT
+    )
+    default_user_agent = load_default_user_agent()
+
+    assert "Chrome/159.0.0.0" in default_user_agent
+    assert UAGen.generate_client_hints(default_user_agent).startswith(
+        '"Chromium";v="159"'
+    )
 
 
 @pytest.mark.parametrize("ua", ["", "MyBot/1.0", FIREFOX_UA])
@@ -115,7 +155,7 @@ async def test_default_ua_reaches_page_and_service_worker(server):
     await _crawl(url, BrowserConfig(headless=True), run)
     headers = _headers(seen)
     assert headers["user-agent"] == DEFAULT_USER_AGENT
-    assert headers["sec-ch-ua"].startswith('"Chromium";v="158"')
+    assert headers["sec-ch-ua"].startswith(f'"Chromium";v="{DEFAULT_CHROMIUM_MAJOR}"')
     assert seen["sw_ua"] == [DEFAULT_USER_AGENT]
 
 
@@ -144,13 +184,15 @@ async def test_per_run_user_agent_sends_no_empty_sec_ch_ua(server):
 @pytest.mark.asyncio
 async def test_per_run_user_agent_updates_auto_sec_ch_ua(server):
     url, seen = server
-    run = CrawlerRunConfig(cache_mode=CacheMode.BYPASS, user_agent=DEFAULT_USER_AGENT.replace("158", "150"))
+    run = CrawlerRunConfig(
+        cache_mode=CacheMode.BYPASS, user_agent=USER_AGENT_CHROME_150
+    )
     await _crawl(url, BrowserConfig(headless=True), run)
     assert _headers(seen)["sec-ch-ua"].startswith('"Chromium";v="150"')
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("run_ua", ["MyBot/1.0", DEFAULT_USER_AGENT.replace("158", "150")])
+@pytest.mark.parametrize("run_ua", ["MyBot/1.0", USER_AGENT_CHROME_150])
 async def test_per_run_user_agent_keeps_user_sec_ch_ua(server, run_ua):
     url, seen = server
     custom = '"Custom";v="1"'
