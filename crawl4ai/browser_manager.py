@@ -1822,8 +1822,10 @@ class BrowserManager:
         Args:
             session_id (str): The session ID to kill.
         """
-        if session_id in self.sessions:
-            context, page, _ = self.sessions[session_id]
+        # Pop before any await so a concurrent kill of the same session is a no-op.
+        entry = self.sessions.pop(session_id, None)
+        if entry is not None:
+            context, page, _ = entry
             self._release_page_from_use(page)
             # Decrement context refcount for the session's page
             should_close_context = False
@@ -1844,7 +1846,6 @@ class BrowserManager:
             await page.close()
             if should_close_context:
                 await context.close()
-            del self.sessions[session_id]
 
     def release_page(self, page):
         """

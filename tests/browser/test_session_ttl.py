@@ -58,3 +58,17 @@ async def test_expired_session_is_replaced_not_closed_mid_crawl(url):
         assert old_page.is_closed()
         new_page = bm.sessions["s"][1]
         assert new_page is not old_page and not new_page.is_closed()
+
+
+@pytest.mark.asyncio
+async def test_concurrent_kill_of_same_session_closes_it_once(url):
+    async with AsyncWebCrawler(config=BrowserConfig(headless=True, verbose=False)) as c:
+        bm = c.crawler_strategy.browser_manager
+        run = CrawlerRunConfig(cache_mode=CacheMode.BYPASS, session_id="s", verbose=False)
+
+        r = await c.arun(url, config=run)
+        assert r.success, r.error_message
+
+        # Two get_page() calls after the TTL both see the session as expired.
+        await asyncio.gather(bm.kill_session("s"), bm.kill_session("s"))
+        assert "s" not in bm.sessions
