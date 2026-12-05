@@ -1647,7 +1647,7 @@ class BrowserManager:
         Returns:
             (page, context): The Page and its BrowserContext
         """
-        self._cleanup_expired_sessions()
+        await self._cleanup_expired_sessions()
 
         # If a session_id is provided and we already have it, reuse that page + context
         if crawlerRunConfig.session_id and crawlerRunConfig.session_id in self.sessions:
@@ -1822,8 +1822,10 @@ class BrowserManager:
         Args:
             session_id (str): The session ID to kill.
         """
-        if session_id in self.sessions:
-            context, page, _ = self.sessions[session_id]
+        # Pop before any await so a concurrent kill of the same session is a no-op.
+        entry = self.sessions.pop(session_id, None)
+        if entry is not None:
+            context, page, _ = entry
             self._release_page_from_use(page)
             # Decrement context refcount for the session's page
             should_close_context = False
@@ -1844,7 +1846,6 @@ class BrowserManager:
             await page.close()
             if should_close_context:
                 await context.close()
-            del self.sessions[session_id]
 
     def release_page(self, page):
         """
@@ -2053,8 +2054,12 @@ class BrowserManager:
             if len(self._pending_cleanup) < self._max_pending_browsers:
                 self._cleanup_slot_available.set()
 
-    def _cleanup_expired_sessions(self):
-        """Clean up expired sessions based on TTL."""
+    async def _cleanup_expired_sessions(self):
+        """Clean up expired sessions based on TTL.
+
+        Awaited (not fire-and-forget) so get_page() never hands out an
+        expired session's page while a background kill is closing it.
+        """
         current_time = time.time()
         expired_sessions = [
             sid
@@ -2062,7 +2067,7 @@ class BrowserManager:
             if current_time - last_used > self.session_ttl
         ]
         for sid in expired_sessions:
-            asyncio.create_task(self.kill_session(sid))
+            await self.kill_session(sid)
 
     async def close(self):
         """Close all browser resources and clean up."""
