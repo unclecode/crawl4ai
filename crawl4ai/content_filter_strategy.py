@@ -1020,6 +1020,7 @@ class LLMContentFilter(RelevantContentFilter):
             )
 
         start_time = time.time()
+        cacheable = True
 
         # Process chunks in parallel
         with ThreadPoolExecutor(max_workers=4) as executor:
@@ -1103,9 +1104,13 @@ class LLMContentFilter(RelevantContentFilter):
                     self.total_usage.prompt_tokens += usage.prompt_tokens
                     self.total_usage.total_tokens += usage.total_tokens
 
-                    blocks = extract_xml_data(
-                        ["content"], response.choices[0].message.content
-                    )["content"]
+                    choice = response.choices[0]
+                    if getattr(choice, "finish_reason", None) == "length":
+                        raise ValueError("LLM response hit the output token limit")
+                    content = choice.message.content or ""
+                    blocks = extract_xml_data(["content"], content)["content"]
+                    if not blocks and not re.search(r"<content>\s*</content>", content):
+                        raise ValueError("LLM response has no complete <content> block")
                     if blocks:
                         ordered_results.append(blocks)
                         if self.logger:
@@ -1115,6 +1120,7 @@ class LLMContentFilter(RelevantContentFilter):
                                 params={"chunk_num": i + 1},
                             )
                 except Exception as e:
+                    cacheable = False
                     if self.logger:
                         self.logger.error(
                             "LLM markdown: Error processing chunk {chunk_num}: {error}",
@@ -1133,7 +1139,10 @@ class LLMContentFilter(RelevantContentFilter):
 
         result = ordered_results if ordered_results else []
 
-        # Cache the final result
+        # A best-effort result from an incomplete run must not replace the cache.
+        if not cacheable:
+            return result
+
         cache_data = {"blocks": result, "usage": self.total_usage.__dict__}
         with cache_file.open("w") as f:
             json.dump(cache_data, f)
