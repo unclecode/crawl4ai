@@ -449,6 +449,10 @@ def _filter_untrusted_fields(type_name: str, params: dict) -> dict:
                 f"and {_MAX_DEEP_CRAWL_ITEMS} list items in total"
             )
     if type_name == "URLPatternFilter":
+        if "use_glob" in out and out["use_glob"] is not True:
+            raise UntrustedConfigError(
+                "URLPatternFilter requires use_glob=True from an untrusted request"
+            )
         # Regex and *.domain:// patterns compile unescaped, and globs not led by * search in
         # quadratic time; allow only *-led globs, /prefix/* and *.ext.
         patterns = out.get("patterns")

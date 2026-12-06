@@ -213,6 +213,15 @@ def test_deep_crawl_unsafe_pattern_refused(monkeypatch, pattern):
         CrawlerRunConfig.load(_deep_crawl(filter_chain=chain), provenance=UNTRUSTED)
 
 
+@pytest.mark.parametrize("use_glob", [False, 0, None])
+def test_deep_crawl_url_pattern_use_glob_false_refused(monkeypatch, use_glob):
+    monkeypatch.setenv("CRAWL4AI_ALLOW_DEEP_CRAWL", "true")
+    chain = {"type": "FilterChain", "params": {"filters": [
+        {"type": "URLPatternFilter", "params": {"patterns": ["/docs/*"], "use_glob": use_glob}}]}}
+    with pytest.raises(UntrustedConfigError, match="use_glob"):
+        CrawlerRunConfig.load(_deep_crawl(filter_chain=chain), provenance=UNTRUSTED)
+
+
 def test_deep_crawl_resume_state_refused(monkeypatch):
     monkeypatch.setenv("CRAWL4AI_ALLOW_DEEP_CRAWL", "true")
     data = _deep_crawl(resume_state={"pending": [{"url": "http://169.254.169.254/", "depth": 1}]})
