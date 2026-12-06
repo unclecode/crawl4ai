@@ -213,8 +213,6 @@ class DefaultMarkdownGenerator(MarkdownGenerationStrategy):
                 raw_markdown = f"Error converting HTML to markdown: {str(e)}"
                 generation_failed = True
 
-            raw_markdown = raw_markdown.replace("    ```", "```")
-
             # Convert links to citations
             markdown_with_citations: str = raw_markdown
             references_markdown: str = ""
