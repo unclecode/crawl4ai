@@ -34,6 +34,23 @@ Crawl4AI uses a “provider string” (e.g., `"openai/gpt-6-luna"`, `"ollama/lla
 
 This means you **aren’t locked** into a single LLM vendor. Switch or experiment easily.
 
+### Using a Custom OpenAI-Compatible Endpoint
+
+To call an OpenAI-compatible provider, prefix the model ID with `openai/` and set `base_url`. For example, with [Inference.net](https://inference.net/docs/):
+
+```python
+import os
+from crawl4ai import LLMConfig
+
+llm_config = LLMConfig(
+    provider="openai/deepseek-v4.1-flash",
+    api_token=os.getenv("INFERENCE_API_KEY"),
+    base_url="https://api.inference.net/v1",
+)
+```
+
+For dedicated HTML-to-JSON extraction on `input_format="html"`, you can also point `provider` at `"openai/inference-net/schematron-v2-turbo"` or browse available model IDs at [Inference.net Models](https://inference.net/models/).
+
 ---
 
 ## 3. How LLM Extraction Works
