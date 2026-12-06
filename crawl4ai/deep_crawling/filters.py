@@ -167,6 +167,9 @@ class URLPatternFilter(URLFilter):
         if not isinstance(pattern, str):
             return self.PATTERN_TYPES["PATH"]
 
+        if not self.use_glob:
+            return self.PATTERN_TYPES["REGEX"]
+
         # Check if it's a regex pattern
         if pattern.startswith("^") or pattern.endswith("$") or "\\d" in pattern:
             return self.PATTERN_TYPES["REGEX"]
@@ -186,9 +189,7 @@ class URLPatternFilter(URLFilter):
         """Add pattern to appropriate matcher"""
         if pattern_type == self.PATTERN_TYPES["REGEX"]:
             # For regex patterns, compile directly without glob translation
-            if isinstance(pattern, str) and (
-                pattern.startswith("^") or pattern.endswith("$") or "\\d" in pattern
-            ):
+            if isinstance(pattern, str):
                 self._path_patterns.append(re.compile(pattern))
                 return
         elif pattern_type == self.PATTERN_TYPES["SUFFIX"]:
