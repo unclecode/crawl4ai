@@ -36,30 +36,23 @@ class ScoringStats:
         """Optimized update with minimal operations"""
         self._urls_scored += 1
         self._total_score += score
-        
-        # Lazy min/max tracking - only if actually accessed
-        if self._min_score is not None:
-            if score < self._min_score:
-                self._min_score = score
-        if self._max_score is not None:
-            if score > self._max_score:
-                self._max_score = score
-                
+
+        if self._min_score is None or score < self._min_score:
+            self._min_score = score
+        if self._max_score is None or score > self._max_score:
+            self._max_score = score
+
     def get_average(self) -> float:
         """Direct calculation instead of property"""
         return self._total_score / self._urls_scored if self._urls_scored else 0.0
-    
+
     def get_min(self) -> float:
-        """Lazy min calculation"""
-        if self._min_score is None:
-            self._min_score = self._total_score / self._urls_scored if self._urls_scored else 0.0
-        return self._min_score
-        
+        """Return the minimum score observed, or 0.0 if no URLs were scored."""
+        return self._min_score if self._min_score is not None else 0.0
+
     def get_max(self) -> float:
-        """Lazy max calculation"""
-        if self._max_score is None:
-            self._max_score = self._total_score / self._urls_scored if self._urls_scored else 0.0
-        return self._max_score
+        """Return the maximum score observed, or 0.0 if no URLs were scored."""
+        return self._max_score if self._max_score is not None else 0.0
 class URLScorer(ABC):
     __slots__ = ('_weight', '_stats')
     
