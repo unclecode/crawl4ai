@@ -14,6 +14,7 @@ x-base-config: &base-config
     # Uncomment to set default environment variables (will overwrite .llm.env)
     # - OPENAI_API_KEY=${OPENAI_API_KEY:-}
     # - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}
+    # - NVIDIA_NIM_API_KEY=
     # - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
     # - GROQ_API_KEY=${GROQ_API_KEY:-}
     # - TOGETHER_API_KEY=${TOGETHER_API_KEY:-}
