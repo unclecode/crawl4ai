@@ -716,6 +716,7 @@ SETVAR counter = "0"
 
 **Notes:**
 - Variables are global within script scope
+- Values are applied when the script is compiled, so a SETVAR in a procedure called from IF or REPEAT also applies to later commands, even if the condition is false at run time
 - Values are always strings
 - Can be used with TYPE command using $variable syntax
 

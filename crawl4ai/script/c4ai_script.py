@@ -398,7 +398,8 @@ class Compiler:
             return Cmd("REPEAT",[self._sub_vars(cmd),count])
         if c.op=="CALL" and c.args[0] in self.procs:
             # Called from IF/REPEAT: expand the body here, with this point's values.
-            return [self._sub_vars(b) for b in self._inline_calls(self.procs[c.args[0]].body)]
+            # _apply_set_vars also records a SETVAR in the body and drops it.
+            return self._apply_set_vars(self._inline_calls(self.procs[c.args[0]].body))
         return c
 
     # JS emitter

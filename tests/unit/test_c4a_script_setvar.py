@@ -64,6 +64,21 @@ def test_procedure_called_twice_uses_the_current_value():
     assert "'second'" in js_code[1]
 
 
+SETS_AND_USES = 'PROC p\n  SETVAR x = "a"\n  TYPE $x\nENDPROC\n'
+
+
+def test_procedure_that_sets_a_variable_called_from_if():
+    js = _js(SETS_AND_USES + "IF (EXISTS `#f`) THEN p")
+    assert _js(SETS_AND_USES + "p") in js
+    assert "$x" not in js
+
+
+def test_procedure_that_sets_a_variable_called_from_repeat():
+    js = _js(SETS_AND_USES + "REPEAT (p, 2)")
+    assert _js(SETS_AND_USES + "p") in js
+    assert "$x" not in js
+
+
 def test_top_level_variable_still_works():
     js = _js('SETVAR email = "user@example.com"\nTYPE $email')
     assert "'user@example.com'" in js
