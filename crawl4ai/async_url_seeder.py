@@ -442,7 +442,6 @@ class AsyncUrlSeeder:
         concurrency = config.concurrency
         head_timeout = 5  # Default timeout for HEAD requests
         hits_per_sec = config.hits_per_sec
-        self.force = config.force  # Store force flag as instance attribute
         force = config.force
         verbose = config.verbose if config.verbose is not None else (
             self.logger.verbose if self.logger else False)
@@ -564,13 +563,33 @@ class AsyncUrlSeeder:
 
                 if self._rate_sem:  # global QPS control
                     async with self._rate_sem:
-                        await self._validate(url, res_list, live_check, extract_head,
-                                             head_timeout, verbose, query, score_threshold, scoring_method,
-                                             filter_nonsense)
+                        await self._validate(
+                            url,
+                            res_list,
+                            live_check,
+                            extract_head,
+                            head_timeout,
+                            verbose,
+                            query,
+                            score_threshold,
+                            scoring_method,
+                            filter_nonsense,
+                            force=force,
+                        )
                 else:
-                    await self._validate(url, res_list, live_check, extract_head,
-                                         head_timeout, verbose, query, score_threshold, scoring_method,
-                                         filter_nonsense)
+                    await self._validate(
+                        url,
+                        res_list,
+                        live_check,
+                        extract_head,
+                        head_timeout,
+                        verbose,
+                        query,
+                        score_threshold,
+                        scoring_method,
+                        filter_nonsense,
+                        force=force,
+                    )
                 queue.task_done()  # Mark task as done for queue.join() if ever used
 
         # launch
@@ -690,6 +709,8 @@ class AsyncUrlSeeder:
                 verbose=False
             )
         
+        force = config.force
+
         # Override concurrency and ensure head extraction is enabled
         config.concurrency = concurrency
         config.extract_head = True
@@ -750,7 +771,8 @@ class AsyncUrlSeeder:
                         query=config.query,
                         score_threshold=config.score_threshold,
                         scoring_method=config.scoring_method or "bm25",
-                        filter_nonsense=config.filter_nonsense_urls
+                        filter_nonsense=config.filter_nonsense_urls,
+                        force=force,
                     )
                 except Exception as e:
                     self._log("error", "Failed to process URL {url}: {error}",
@@ -1381,10 +1403,21 @@ class AsyncUrlSeeder:
                 yield u
 
     # ─────────────────────────────── validate helpers
-    async def _validate(self, url: str, res_list: List[Dict[str, Any]], live: bool,
-                        extract: bool, timeout: int, verbose: bool, query: Optional[str] = None,
-                        score_threshold: Optional[float] = None, scoring_method: str = "bm25",
-                        filter_nonsense: bool = True):
+    async def _validate(
+        self,
+        url: str,
+        res_list: List[Dict[str, Any]],
+        live: bool,
+        extract: bool,
+        timeout: int,
+        verbose: bool,
+        query: Optional[str] = None,
+        score_threshold: Optional[float] = None,
+        scoring_method: str = "bm25",
+        filter_nonsense: bool = True,
+        *,
+        force: bool = False,
+    ):
         # Local verbose parameter for this function is used to decide if intermediate logs should be printed
         # The main logger's verbose status should be controlled by the caller.
         
@@ -1397,7 +1430,7 @@ class AsyncUrlSeeder:
         cache_kind = "head" if extract else "live"
 
         # ---------- try cache ----------
-        if not (hasattr(self, 'force') and self.force):
+        if not force:
             cached = await self._cache_get(cache_kind, url)
             if cached:
                 res_list.append(cached)
