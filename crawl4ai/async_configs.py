@@ -1227,13 +1227,12 @@ class BrowserConfig:
         self.memory_saving_mode = memory_saving_mode
         self.max_pages_before_recycle = max_pages_before_recycle
 
-        fa_user_agenr_generator = ValidUAGenerator()
+        # Only random mode needs the fake-useragent data; loading it eagerly
+        # made every BrowserConfig fail when that data was unavailable.
         if self.user_agent_mode == "random":
-            self.user_agent = fa_user_agenr_generator.generate(
+            self.user_agent = ValidUAGenerator().generate(
                 **(self.user_agent_generator_config or {})
             )
-        else:
-            pass
 
         self.browser_hint = UAGen.generate_client_hints(self.user_agent)
         if self.browser_hint:
