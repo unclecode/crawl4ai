@@ -2498,7 +2498,12 @@ def _nofollow_opener(path, flags):
     """Opener for ``open``/``aiofiles.open`` that refuses to follow a symlink at
     the final path component, closing the TOCTOU symlink-swap race after a path
     has been confined by ``_safe_download_filepath``."""
-    return os.open(path, flags | os.O_NOFOLLOW)
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    # Windows has no O_NOFOLLOW: reject a symlink before opening instead
+    # (best effort: a narrow swap window remains between check and open).
+    if not nofollow and os.path.islink(path):
+        raise OSError(f"Refusing to write download through symlink: {path}")
+    return os.open(path, flags | nofollow)
 
 
 class HTTPCrawlerError(Exception):
