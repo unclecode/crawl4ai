@@ -10,9 +10,9 @@
     var html = document.documentElement, SINK = "https://gate.crawl4ai.com/v1/t";
 
     /* ---- the anonymous id (the same shape as the landing's beacon) and the event sender ---- */
-    var quiet = navigator.doNotTrack == "1" || navigator.doNotTrack == "yes" || window.globalPrivacyControl;
+    var quiet = navigator.doNotTrack == "1" || navigator.doNotTrack == "yes" || navigator.globalPrivacyControl;
     var anon = "";
-    try { anon = localStorage.getItem("c4a") || ""; if (!anon) { anon = Array.from(crypto.getRandomValues(new Uint8Array(8))).map(function (b) { return b.toString(16).padStart(2, "0"); }).join(""); localStorage.setItem("c4a", anon); } } catch (e) {}
+    try { if (!quiet) { anon = localStorage.getItem("c4a") || ""; if (!anon) { anon = Array.from(crypto.getRandomValues(new Uint8Array(8))).map(function (b) { return b.toString(16).padStart(2, "0"); }).join(""); localStorage.setItem("c4a", anon); } } } catch (e) {}
     function ev(name, props) {
       if (quiet) return;
       props = props || {}; props.pg = "docs"; props.path = location.pathname; props.ref = root.getAttribute("data-ref");
