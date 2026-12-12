@@ -1,4 +1,5 @@
 import asyncio
+import inspect
 import time
 from typing import Dict, List, Optional, Tuple
 import os
@@ -1647,7 +1648,9 @@ class BrowserManager:
         Returns:
             (page, context): The Page and its BrowserContext
         """
-        self._cleanup_expired_sessions()
+        cleanup_result = self._cleanup_expired_sessions()
+        if inspect.isawaitable(cleanup_result):
+            await cleanup_result
 
         # If a session_id is provided and we already have it, reuse that page + context
         if crawlerRunConfig.session_id and crawlerRunConfig.session_id in self.sessions:
@@ -1822,8 +1825,9 @@ class BrowserManager:
         Args:
             session_id (str): The session ID to kill.
         """
-        if session_id in self.sessions:
-            context, page, _ = self.sessions[session_id]
+        session_entry = self.sessions.pop(session_id, None)
+        if session_entry is not None:
+            context, page, _ = session_entry
             self._release_page_from_use(page)
             # Decrement context refcount for the session's page
             should_close_context = False
@@ -1841,10 +1845,25 @@ class BrowserManager:
                             self._context_refcounts.pop(sig, None)
                             self._context_last_used.pop(sig, None)
                             should_close_context = True
-            await page.close()
+            try:
+                await page.close()
+            except Exception as e:
+                if self.logger:
+                    self.logger.debug(
+                        message="Error closing page during kill_session: {error}",
+                        tag="BROWSER",
+                        params={"error": str(e)},
+                    )
             if should_close_context:
-                await context.close()
-            del self.sessions[session_id]
+                try:
+                    await context.close()
+                except Exception as e:
+                    if self.logger:
+                        self.logger.debug(
+                            message="Error closing context during kill_session: {error}",
+                            tag="BROWSER",
+                            params={"error": str(e)},
+                        )
 
     def release_page(self, page):
         """
@@ -2053,16 +2072,24 @@ class BrowserManager:
             if len(self._pending_cleanup) < self._max_pending_browsers:
                 self._cleanup_slot_available.set()
 
-    def _cleanup_expired_sessions(self):
+    async def _cleanup_expired_sessions(self):
         """Clean up expired sessions based on TTL."""
         current_time = time.time()
         expired_sessions = [
             sid
-            for sid, (_, _, last_used) in self.sessions.items()
+            for sid, (_, _, last_used) in list(self.sessions.items())
             if current_time - last_used > self.session_ttl
         ]
         for sid in expired_sessions:
-            asyncio.create_task(self.kill_session(sid))
+            try:
+                await self.kill_session(sid)
+            except Exception as e:
+                if self.logger:
+                    self.logger.debug(
+                        message="Error killing expired session {sid}: {error}",
+                        tag="BROWSER",
+                        params={"sid": sid, "error": str(e)},
+                    )
 
     async def close(self):
         """Close all browser resources and clean up."""
