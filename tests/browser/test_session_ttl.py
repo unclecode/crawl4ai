@@ -107,3 +107,25 @@ async def test_concurrent_get_page_after_ttl_kills_expired_session_once(monkeypa
     assert page_a is not expired_page
     assert page_a.closed is False
     assert page_b.closed is False
+
+
+@pytest.mark.asyncio
+async def test_cleanup_expired_sessions_continues_when_close_raises(monkeypatch):
+    bm = _make_manager(monkeypatch, session_ttl=10.0)
+    page_a, ctx_a = await bm.get_page(CrawlerRunConfig(session_id="sess-a"))
+    page_b, ctx_b = await bm.get_page(CrawlerRunConfig(session_id="sess-b"))
+
+    async def failing_close():
+        raise RuntimeError("Target page, context or browser has been closed")
+
+    page_a.close = failing_close
+    expired_at = time.time() - 100.0
+    bm.sessions["sess-a"] = (ctx_a, page_a, expired_at)
+    bm.sessions["sess-b"] = (ctx_b, page_b, expired_at)
+
+    new_page, _ = await bm.get_page(CrawlerRunConfig(session_id="sess-c"))
+
+    assert new_page.closed is False
+    assert "sess-a" not in bm.sessions
+    assert "sess-b" not in bm.sessions
+    assert page_b.closed is True

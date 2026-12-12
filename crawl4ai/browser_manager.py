@@ -1845,9 +1845,25 @@ class BrowserManager:
                             self._context_refcounts.pop(sig, None)
                             self._context_last_used.pop(sig, None)
                             should_close_context = True
-            await page.close()
+            try:
+                await page.close()
+            except Exception as e:
+                if self.logger:
+                    self.logger.debug(
+                        message="Error closing page during kill_session: {error}",
+                        tag="BROWSER",
+                        params={"error": str(e)},
+                    )
             if should_close_context:
-                await context.close()
+                try:
+                    await context.close()
+                except Exception as e:
+                    if self.logger:
+                        self.logger.debug(
+                            message="Error closing context during kill_session: {error}",
+                            tag="BROWSER",
+                            params={"error": str(e)},
+                        )
 
     def release_page(self, page):
         """
@@ -2065,7 +2081,15 @@ class BrowserManager:
             if current_time - last_used > self.session_ttl
         ]
         for sid in expired_sessions:
-            await self.kill_session(sid)
+            try:
+                await self.kill_session(sid)
+            except Exception as e:
+                if self.logger:
+                    self.logger.debug(
+                        message="Error killing expired session {sid}: {error}",
+                        tag="BROWSER",
+                        params={"sid": sid, "error": str(e)},
+                    )
 
     async def close(self):
         """Close all browser resources and clean up."""
