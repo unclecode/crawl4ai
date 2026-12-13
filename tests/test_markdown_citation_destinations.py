@@ -59,3 +59,21 @@ def test_balanced_parentheses_title_and_non_escape():
     )
     assert text == "Find a⟨1⟩ and b⟨2⟩."
     assert refs.splitlines()[-2:] == ["⟨1⟩ book(1): Edition - a", r"⟨2⟩ dir\item: b"]
+
+
+@pytest.mark.parametrize(
+    "example", [r"[Example](chapter\(1)", r"[Example](a\(\(b\)\))"]
+)
+@pytest.mark.parametrize("block", [False, True])
+def test_escaped_destination_in_code_is_literal(example, block):
+    code = f"<code>{example}</code>"
+    if block:
+        code = f"<pre>{code}</pre>"
+    result = DefaultMarkdownGenerator().generate_markdown(
+        code + '<p><a href="real">Real</a></p>', base_url="https://example.org/"
+    )
+    assert example in result.markdown_with_citations
+    assert "Real⟨1⟩" in result.markdown_with_citations
+    assert result.references_markdown.strip() == (
+        "## References\n\n⟨1⟩ https://example.org/real: Real"
+    )

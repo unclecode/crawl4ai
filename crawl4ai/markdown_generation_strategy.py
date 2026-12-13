@@ -15,6 +15,13 @@ LINK_PATTERN = re.compile(
     r'(?:\s+"([^"]*)")?\)'
 )
 DESTINATION_ESCAPE = re.compile(r"\\([\\\[\]()])")
+# Link examples with escaped destinations inside code are literal.
+MARKDOWN_CODE = re.compile(
+    r"^(?:[ \t]*> ?)*[ \t]*(?P<fence>(?P<char>`|~)(?P=char){2,})[^\n]*\n"
+    r".*?(?:^(?:[ \t]*> ?)*[ \t]*(?P=fence)(?P=char)*[ \t]*$|\Z)"
+    r"|(?<!`)(?P<ticks>`+)(?!`)(?:(?!\n[ \t]*\n).)*?(?<!`)(?P=ticks)(?!`)",
+    re.MULTILINE | re.DOTALL,
+)
 
 
 def fast_urljoin(base: str, url: str) -> str:
@@ -112,13 +119,21 @@ class DefaultMarkdownGenerator(MarkdownGenerationStrategy):
         last_end = 0
         counter = 1
 
+        code_ranges = MARKDOWN_CODE.finditer(markdown)
+        code = None
         for match in LINK_PATTERN.finditer(markdown):
-            parts.append(markdown[last_end : match.start()])
             text, url, title = match.groups()
-            # Undo only the escapes added by html2text.escape_md, before
-            # resolving the URL and assigning a citation number.
-            url = DESTINATION_ESCAPE.sub(r"\1", url)
+            if "\\" in url:
+                while code is None or code.end() <= match.start():
+                    code = next(code_ranges, None)
+                    if code is None:
+                        break
+                if code is not None and code.start() <= match.start():
+                    continue
+                # Undo html2text.escape_md before resolving and numbering URLs.
+                url = DESTINATION_ESCAPE.sub(r"\1", url)
 
+            parts.append(markdown[last_end : match.start()])
             # Use cached URL if available, otherwise compute and cache
             if base_url and not url.startswith(("http://", "https://", "mailto:")):
                 if url not in url_cache:
