@@ -7,8 +7,14 @@ from .content_filter_strategy import RelevantContentFilter
 import re
 from urllib.parse import urljoin
 
-# Pre-compile the regex pattern
-LINK_PATTERN = re.compile(r'!?\[((?:[^\[\]]|\[(?:[^\[\]]|\[[^\]]*\])*\])*)\]\(((?:[^()\s]|\([^()]*\))*)(?:\s+"([^"]*)")?\)')
+# Consume an escape as a unit so an escaped parenthesis cannot open or
+# close the destination. Keep support for one unescaped pair inside it.
+LINK_PATTERN = re.compile(
+    r"!?\[((?:[^\[\]]|\[(?:[^\[\]]|\[[^\]]*\])*\])*)\]\("
+    r"((?:\\\S|[^\\()\s]|\((?:\\.|[^\\()])*\))*)"
+    r'(?:\s+"([^"]*)")?\)'
+)
+DESTINATION_ESCAPE = re.compile(r"\\([\\\[\]()])")
 
 
 def fast_urljoin(base: str, url: str) -> str:
@@ -109,6 +115,9 @@ class DefaultMarkdownGenerator(MarkdownGenerationStrategy):
         for match in LINK_PATTERN.finditer(markdown):
             parts.append(markdown[last_end : match.start()])
             text, url, title = match.groups()
+            # Undo only the escapes added by html2text.escape_md, before
+            # resolving the URL and assigning a citation number.
+            url = DESTINATION_ESCAPE.sub(r"\1", url)
 
             # Use cached URL if available, otherwise compute and cache
             if base_url and not url.startswith(("http://", "https://", "mailto:")):
