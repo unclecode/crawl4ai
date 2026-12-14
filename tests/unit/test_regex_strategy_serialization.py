@@ -47,6 +47,26 @@ def test_custom_patterns_survive_dump_load(custom):
     assert _values(loaded) == [("sku", "SKU-1234")]
 
 
+def test_reusing_custom_dict_does_not_change_saved_patterns():
+    custom = {"item": r"SKU-\d+"}
+    first = RegexExtractionStrategy(custom=custom)
+    custom["item"] = r"sales"
+    second = RegexExtractionStrategy(custom=custom)
+
+    assert _values(first) == [("item", "SKU-1234")]
+    assert _values(_roundtrip(first)) == _values(first)
+    assert _values(_roundtrip(second)) == [("item", "sales")]
+
+
+def test_initially_empty_custom_dict_stays_empty():
+    custom = {}
+    strategy = RegexExtractionStrategy(custom=custom)
+    custom["item"] = r"SKU-\d+"
+
+    assert _values(strategy) == []
+    assert _values(_roundtrip(strategy)) == []
+
+
 def test_custom_patterns_from_iterator_are_kept():
     strategy = RegexExtractionStrategy(custom=iter([("sku", r"SKU-\d+")]))
 
