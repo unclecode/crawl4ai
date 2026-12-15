@@ -1074,6 +1074,7 @@ class CustomHTML2Text(HTML2Text):
         self.inside_code = False
         self.inside_link = False
         self._inline_code = None
+        self._inline_code_depth = 0
         self.preserve_tags = set()  # Set of tags to preserve
         self.current_preserved_tag = None
         self.preserved_content = []
@@ -1154,20 +1155,26 @@ class CustomHTML2Text(HTML2Text):
             else:
                 self.o("\n```\n")  # Markdown code block end
                 self.inside_pre = False
-        elif tag == "code":
+        elif tag == "code" or (tag in ("kbd", "tt") and not self.inside_pre):
             if self.inside_pre and not self.handle_code_in_pre:
                 # Ignore code tags inside pre blocks if handle_code_in_pre is False
                 return
             if not self.inside_pre:
+                # Nested keyboard input belongs to the same Markdown code span.
                 if start:
+                    self._inline_code_depth += 1
+                    if self._inline_code_depth > 1:
+                        return
                     if self.maybe_automatic_link is not None:
                         self.o("[")
                         self.maybe_automatic_link = None
                         self.empty_link = False
                     self._inline_code = []
                     self.inside_code = True
-                else:
-                    self._flush_inline_code()
+                elif self._inline_code_depth:
+                    self._inline_code_depth -= 1
+                    if not self._inline_code_depth:
+                        self._flush_inline_code()
                 return
             if start:
                 if not self.inside_link:
@@ -1196,6 +1203,7 @@ class CustomHTML2Text(HTML2Text):
             return
         content = "".join(self._inline_code)
         self._inline_code = None
+        self._inline_code_depth = 0
         self.inside_code = False
         if not content:
             return

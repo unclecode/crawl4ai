@@ -38,8 +38,9 @@ def code_spans(markdown):
     ],
 )
 @pytest.mark.parametrize("in_link", [False, True])
-def test_inline_code_round_trips_through_commonmark(content, in_link):
-    source = f"<code>{escape(content)}</code>"
+@pytest.mark.parametrize("tag", ["code", "kbd", "tt"])
+def test_inline_code_round_trips_through_commonmark(content, in_link, tag):
+    source = f"<{tag}>{escape(content)}</{tag}>"
     if in_link:
         source = f'<a href="https://example.com/docs">{source}</a>'
 
@@ -48,6 +49,24 @@ def test_inline_code_round_trips_through_commonmark(content, in_link):
     assert code_spans(markdown) == [content]
     if in_link:
         assert "](https://example.com/docs)" in markdown
+
+
+def test_keyboard_shortcut_with_backtick_key():
+    markdown = CustomHTML2Text().handle("<p>Press <kbd>Ctrl</kbd>+<kbd>`</kbd></p>")
+
+    assert code_spans(markdown) == ["Ctrl", "`"]
+
+
+def test_nested_keyboard_input_keeps_outer_text():
+    source = "<kbd>Press <kbd>Ctrl</kbd>+<kbd>C</kbd> now</kbd>"
+
+    assert code_spans(CustomHTML2Text().handle(source)) == ["Press Ctrl+C now"]
+
+
+def test_keyboard_and_teletype_tags_in_pre_keep_existing_output():
+    markdown = CustomHTML2Text().handle("<pre><kbd>x</kbd> <tt>y</tt></pre>")
+
+    assert markdown == "\n```\n`x` `y`\n```\n\n"
 
 
 def test_entity_and_comment_chunks_share_one_delimiter():
