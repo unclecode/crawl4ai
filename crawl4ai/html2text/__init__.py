@@ -1031,12 +1031,16 @@ class HTML2Text(html.parser.HTMLParser):
                         # blockquote continuation: add the greater than symbol
                         # to the new lines
                         indent = "> "
-                    wrapped = wrap(
-                        para,
-                        self.body_width,
-                        break_long_words=False,
-                        subsequent_indent=indent,
-                    )
+                    # A wrapped title can start a new Markdown block.
+                    if not self.inline_links and re.match(r"   \[\d+\]: ", para):
+                        wrapped = [para]
+                    else:
+                        wrapped = wrap(
+                            para,
+                            self.body_width,
+                            break_long_words=False,
+                            subsequent_indent=indent,
+                        )
                     result += "\n".join(wrapped)
                     if para.endswith("  "):
                         result += "  \n"

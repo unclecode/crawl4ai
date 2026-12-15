@@ -52,3 +52,17 @@ def test_reference_without_a_title():
 def test_inline_title_still_uses_quotes():
     result = CustomHTML2Text().handle('<a href="page" title="A (B)">Read</a>')
     assert result.strip() == r'[Read](page "A \(B\)")'
+
+
+def test_expanded_title_does_not_wrap_into_a_new_block():
+    converter = HTML2Text(baseurl="https://ex.org/h/")
+    converter.inline_links = False
+    title = "Sales &amp; Marketing Performance Report 1. Q1 2026"
+    result = converter.handle(f'<a href="a" title="{title}">link</a>')
+    assert f"[1]: https://ex.org/h/a ({title})" in result
+
+
+def test_reference_mode_still_wraps_paragraphs():
+    converter = HTML2Text(bodywidth=10)
+    converter.inline_links = False
+    assert converter.handle("<p>First line next</p>").strip() == "First line\nnext"
