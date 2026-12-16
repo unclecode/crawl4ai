@@ -10,6 +10,7 @@ from .config import (
     DEFAULT_PROVIDER_API_KEY,
     MIN_WORD_THRESHOLD,
     IMAGE_DESCRIPTION_MIN_WORD_THRESHOLD,
+    PROVIDER_API_KEY_ENV_VARS,
     PROVIDER_MODELS,
     PROVIDER_MODELS_PREFIXES,
     SCREENSHOT_HEIGHT_TRESHOLD,
@@ -2632,7 +2633,13 @@ class LLMConfig:
                     (prefix for prefix in prefixes if provider.startswith(prefix)),
                     None,
                 )
-                self.api_token = PROVIDER_MODELS_PREFIXES.get(selected_prefix)                    
+                self.api_token = PROVIDER_MODELS_PREFIXES.get(selected_prefix)
+                if self.api_token is None and selected_prefix in PROVIDER_API_KEY_ENV_VARS:
+                    for env_var in PROVIDER_API_KEY_ENV_VARS[selected_prefix]:
+                        token = os.getenv(env_var)
+                        if token:
+                            self.api_token = token
+                            break
             else:
                 self.provider = DEFAULT_PROVIDER
                 self.api_token = os.getenv(DEFAULT_PROVIDER_API_KEY)
