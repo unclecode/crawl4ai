@@ -1246,14 +1246,34 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
                 except Exception:
                     pass
 
-                # Close the page unless it's the last one in a headless/managed browser
+                await self._close_crawl_page(page)
+
+    async def _close_crawl_page(self, page) -> None:
+        """Close a non-session crawl page once its crawl finishes.
+
+        If ``page`` is the last open page in a headless or managed browser, open
+        a fresh ``about:blank`` page first before closing ``page`` so Chromium
+        stays alive while the crawled page's scripts, timers, and renderer state
+        are torn down.
+        """
+        try:
+            if page.is_closed():
+                return
+            all_contexts = page.context.browser.contexts
+            total_pages = sum(len(context.pages) for context in all_contexts)
+            if total_pages <= 1 and (
+                self.browser_config.use_managed_browser
+                or self.browser_config.headless
+            ):
                 try:
-                    all_contexts = page.context.browser.contexts
-                    total_pages = sum(len(context.pages) for context in all_contexts)
-                    if not (total_pages <= 1 and (self.browser_config.use_managed_browser or self.browser_config.headless)):
-                        await page.close()
+                    await page.context.new_page()
+                    await page.close()
                 except Exception:
-                    pass
+                    await page.goto("about:blank")
+            else:
+                await page.close()
+        except Exception:
+            pass
 
     # async def _handle_full_page_scan(self, page: Page, scroll_delay: float = 0.1):
     async def _handle_full_page_scan(self, page: Page, scroll_delay: float = 0.1, max_scroll_steps: Optional[int] = None):
