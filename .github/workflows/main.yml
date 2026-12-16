@@ -30,5 +30,11 @@ jobs:
             github.event_name == 'watch' && format('⭐ {0} starred Crawl4AI 🥳! Check out their profile: {1}', github.event.sender.login, github.event.sender.html_url) ||
             format('💬 New discussion started: **{0}** by {1} - {2}', github.event.discussion.title, github.event.discussion.user.login, github.event.discussion.html_url) }}
         run: |
+          # Secrets are not passed to pull_request runs from forks, so the
+          # webhook is empty there. Skip instead of failing the PR's checks.
+          if [ -z "$DISCORD_WEBHOOK" ]; then
+            echo "No Discord webhook available for this run; skipping."
+            exit 0
+          fi
           jq -n --arg content "$MESSAGE" '{content: $content, allowed_mentions: {parse: []}}' \
             | curl -fsS -X POST -H 'Content-Type: application/json' -d @- "$DISCORD_WEBHOOK" > /dev/null
