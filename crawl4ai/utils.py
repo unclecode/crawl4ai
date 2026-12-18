@@ -2584,13 +2584,20 @@ def get_base_domain(url: str) -> str:
         str: The extracted base domain or an empty string if parsing fails.
     """
     try:
-        # Get domain from URL
-        domain = urlparse(url).netloc.lower()
+        # hostname drops any userinfo and port, lowercases the host and
+        # unwraps an IPv6 literal. Splitting the netloc on a colon instead
+        # turned a credentialed URL into its username, an IPv4 address into
+        # its last two octets and an IPv6 address into an opening bracket.
+        domain = urlparse(url).hostname
         if not domain:
             return ""
 
-        # Remove port if present
-        domain = domain.split(":")[0]
+        domain = domain.rstrip(".")
+
+        # An IP address or a single label host such as localhost is its own
+        # base domain; there is no registrable domain to reduce it to.
+        if ":" in domain or re.fullmatch(r"[0-9.]+", domain) or "." not in domain:
+            return domain
 
         # Remove www
         domain = re.sub(r"^www\.", "", domain)
@@ -2643,9 +2650,22 @@ def is_external_url(url: str, base_domain: str) -> bool:
         if not parsed.netloc:  # Relative URL
             return False
 
-        # Strip port and 'www.' from both domains for comparison
-        url_domain = parsed.netloc.lower().split(":")[0].replace("www.", "")
-        base = base_domain.lower().split(":")[0].replace("www.", "")
+        # Compare hostnames, not netlocs: a credentialed same-site URL was
+        # compared by its username and an IPv6 URL by its opening bracket,
+        # so both read as external. Only a leading www label is dropped, so
+        # a host that merely contains www elsewhere keeps its name.
+        url_domain = (parsed.hostname or "").rstrip(".")
+        url_domain = re.sub(r"^www\.", "", url_domain)
+
+        base = (base_domain or "").strip().lower().rstrip(".")
+        if "://" in base:
+            base = urlparse(base).hostname or ""
+            base = base.rstrip(".")
+        elif base.startswith("[") and "]" in base:
+            base = base[1 : base.index("]")]
+        elif base.count(":") == 1 and base.rsplit(":", 1)[1].isdigit():
+            base = base.rsplit(":", 1)[0]
+        base = re.sub(r"^www\.", "", base)
 
         # Check if URL domain ends with base domain
         return not url_domain.endswith(base)
