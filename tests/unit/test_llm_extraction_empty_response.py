@@ -6,6 +6,7 @@ import pytest
 from litellm import ModelResponse
 
 from crawl4ai import LLMConfig, LLMExtractionStrategy
+from crawl4ai.extraction_strategy import _LLMExtractionError
 
 
 def make_response(content, finish_reason="stop"):
@@ -55,6 +56,8 @@ async def test_empty_response_is_an_error(
     )
 
     assert len(blocks) == 1
+    # The crawler uses this marker to avoid caching a failed extraction.
+    assert isinstance(blocks[0], _LLMExtractionError)
     assert blocks[0]["error"] is True
     assert blocks[0]["index"] == 7
     assert blocks[0]["tags"] == ["error"]
