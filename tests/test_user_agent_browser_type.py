@@ -15,7 +15,8 @@ EXPECTED = {
     "chrome": ({"chrome"}, r"AppleWebKit/537\.36 \(KHTML, like Gecko\) Chrome/[\d.]+ Safari/537\.36$"),
     "edge": ({"chrome", "edge"}, r"AppleWebKit/537\.36 \(KHTML, like Gecko\) Chrome/[\d.]+ Safari/537\.36 Edg/[\d.]+$"),
     "safari": ({"safari"}, r"AppleWebKit/605\.1\.15 \(KHTML, like Gecko\) Version/[\d.]+ Safari/605\.1\.15$"),
-    "firefox": ({"firefox"}, r"Gecko/20100101 Firefox/[\d.]+$"),
+    # Desktop and Android end in Gecko/... Firefox/...; iOS Firefox is WebKit with FxiOS
+    "firefox": ({"firefox"}, r"(Gecko/[\d.]+ Firefox/[\d.]+|FxiOS/[\d.]+ Mobile/\w+ Safari/605\.1\.15)$"),
 }
 
 
