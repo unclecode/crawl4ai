@@ -912,6 +912,13 @@ class AsyncWebCrawler:
         )
 
         processing_failed = getattr(markdown_result, "_generation_failed", False)
+        if processing_failed:
+            # The error text goes into the markdown; say so where it's seen
+            self.logger.warning(
+                message="Markdown generation failed for {url}: {error}",
+                tag="WARNING",
+                params={"url": _url, "error": getattr(markdown_result, "_generation_error", None)},
+            )
 
         # Log processing completion — reflect actual content outcome
         self.logger.url_status(
