@@ -12,7 +12,10 @@ from crawl4ai import AsyncWebCrawler, CacheMode, CrawlerRunConfig, extraction_st
 from crawl4ai.async_configs import LLMConfig
 from crawl4ai.async_crawler_strategy import AsyncHTTPCrawlerStrategy
 from crawl4ai.async_database import async_db_manager
-from crawl4ai.extraction_strategy import LLMExtractionStrategy
+from crawl4ai.extraction_strategy import (
+    JsonCssExtractionStrategy,
+    LLMExtractionStrategy,
+)
 from crawl4ai.markdown_generation_strategy import CustomHTML2Text
 
 
@@ -48,6 +51,68 @@ def cache(tmp_path, monkeypatch):
 
 async def crawl(crawler, url, mode=CacheMode.ENABLED, **kwargs):
     return await crawler.arun(url, config=CrawlerRunConfig(cache_mode=mode, **kwargs))
+
+
+@pytest.mark.parametrize(
+    ("artifact", "result_field", "artifact_data"),
+    [
+        ("screenshot", "screenshot", "rendered image"),
+        ("pdf", "pdf_data", b"rendered PDF"),
+    ],
+)
+def test_missing_cached_artifact_refreshes_extraction(
+    site, cache, tmp_path, artifact, result_field, artifact_data
+):
+    class ArtifactCrawlerStrategy(AsyncHTTPCrawlerStrategy):
+        async def crawl(self, url, config=None, **kwargs):
+            response = await super().crawl(url, config=config, **kwargs)
+            if getattr(config, artifact):
+                setattr(response, result_field, artifact_data)
+            return response
+
+    extraction = JsonCssExtractionStrategy(
+        {
+            "name": "Page heading",
+            "baseSelector": "body",
+            "fields": [{"name": "heading", "selector": "h1", "type": "text"}],
+        }
+    )
+
+    async def run():
+        await async_db_manager.ainit_db()
+        await async_db_manager.update_db_schema()
+        try:
+            async with AsyncWebCrawler(
+                crawler_strategy=ArtifactCrawlerStrategy(), verbose=False
+            ) as crawler:
+                original = await crawl(crawler, site, extraction_strategy=extraction)
+                assert original.cache_status == "miss"
+                assert getattr(original, artifact) is None
+                assert json.loads(original.extracted_content) == [
+                    {"heading": "Test page"}
+                ]
+
+                page = tmp_path / "page.html"
+                html = page.read_text(encoding="utf-8")
+                page.write_text(
+                    html.replace("Test page", "Updated page"), encoding="utf-8"
+                )
+                options = {artifact: True, "extraction_strategy": extraction}
+                refreshed = await crawl(crawler, site, **options)
+                assert refreshed.cache_status == "miss"
+                assert "Updated page" in refreshed.html
+                assert getattr(refreshed, artifact) == artifact_data
+                assert json.loads(refreshed.extracted_content) == [
+                    {"heading": "Updated page"}
+                ]
+
+                replay = await crawl(crawler, site, extraction_strategy=extraction)
+                assert replay.cache_status == "hit"
+                assert replay.extracted_content == refreshed.extracted_content
+        finally:
+            await async_db_manager.cleanup()
+
+    asyncio.run(run())
 
 
 @pytest.mark.parametrize(
