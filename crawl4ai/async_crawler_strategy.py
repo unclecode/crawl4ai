@@ -1253,8 +1253,12 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
                     all_contexts = page.context.browser.contexts
                     total_pages = sum(len(context.pages) for context in all_contexts)
                     if total_pages <= 1 and (self.browser_config.use_managed_browser or self.browser_config.headless):
-                        await page.context.new_page()
-                    await page.close()
+                        # get_page() reuses this page as-is, so give it stealth now
+                        blank = await page.context.new_page()
+                        await self.browser_manager._apply_stealth_to_page(blank)
+                    # Another crawl may have picked this page up since it was released
+                    if page not in self.browser_manager._get_pages_in_use():
+                        await page.close()
                 except Exception:
                     pass
 

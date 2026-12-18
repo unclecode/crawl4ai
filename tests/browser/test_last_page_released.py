@@ -54,3 +54,26 @@ async def test_last_page_leaves_crawled_site(url, managed):
         browser = c.crawler_strategy.browser_manager.browser
         open_urls = [p.url for ctx in browser.contexts for p in ctx.pages]
         assert all(u == "about:blank" for u in open_urls), open_urls
+
+
+@pytest.mark.asyncio
+async def test_empty_page_left_behind_gets_stealth(url):
+    # In managed mode get_page() reuses the empty page without applying
+    # stealth, so the cleanup that opens it must apply it.
+    cfg = BrowserConfig(headless=True, use_managed_browser=True, enable_stealth=True, verbose=False)
+    async with AsyncWebCrawler(config=cfg) as c:
+        bm = c.crawler_strategy.browser_manager
+        stealthed = set()
+        apply = bm._apply_stealth_to_page
+
+        async def spy(page):
+            stealthed.add(page)
+            await apply(page)
+
+        bm._apply_stealth_to_page = spy
+
+        r = await c.arun(url, config=CrawlerRunConfig(cache_mode=CacheMode.BYPASS, verbose=False))
+        assert r.success, r.error_message
+
+        left = [p for ctx in bm.browser.contexts for p in ctx.pages]
+        assert left and all(p in stealthed for p in left), left
