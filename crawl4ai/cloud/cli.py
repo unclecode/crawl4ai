@@ -23,7 +23,7 @@ from rich.panel import Panel
 from rich.table import Table
 
 from crawl4ai import BrowserProfiler
-from crawl4ai.browser_profiler import ShrinkLevel, _format_size
+from crawl4ai.browser_profiler import ShrinkLevel, _format_size, _get_size, copy_shrunk_profile
 
 console = Console()
 
@@ -223,8 +223,8 @@ def profiles_cmd():
 def upload_cmd(profile_name: str, name: str, level: str, no_shrink: bool):
     """Upload a browser profile to Crawl4AI Cloud.
 
-    The profile will be shrunk to remove caches before uploading.
-    Use --no-shrink to upload the profile as-is.
+    A shrunk copy of the profile, without caches, is uploaded; the local
+    profile is not changed. Use --no-shrink to upload the profile as-is.
 
     Examples:
       crwl cloud profiles upload my_profile
@@ -250,29 +250,31 @@ def upload_cmd(profile_name: str, name: str, level: str, no_shrink: bool):
     console.print(f"\n[cyan]Uploading profile:[/cyan] {profile_name}")
     console.print(f"[cyan]Cloud name:[/cyan] {cloud_name}")
 
-    # Step 1: Shrink (unless --no-shrink)
-    if not no_shrink:
-        console.print(f"\n[dim][1/4] Shrinking profile ({level})...[/dim]")
-        try:
-            result = profiler.shrink(profile_name, ShrinkLevel(level), dry_run=False)
-            console.print(f"      Freed: {_format_size(result['bytes_freed'])}")
-            if result.get("size_after"):
-                console.print(f"      Size: {_format_size(result['size_after'])}")
-        except Exception as e:
-            console.print(f"[yellow]Warning: Could not shrink profile: {e}[/yellow]")
-    else:
-        console.print("\n[dim][1/4] Skipping shrink...[/dim]")
-
-    # Step 2: Package as tar.gz
-    console.print("[dim][2/4] Packaging profile...[/dim]")
-
     temp_dir = Path(tempfile.mkdtemp(prefix="crawl4ai_upload_"))
     tar_path = temp_dir / f"{cloud_name}.tar.gz"
 
     try:
+        # Step 1: Shrink a copy (unless --no-shrink); the local profile stays as it is
+        source = Path(profile_path)
+        if not no_shrink:
+            console.print(f"\n[dim][1/4] Shrinking a copy of the profile ({level})...[/dim]")
+            source = temp_dir / "profile"
+            try:
+                left_out = copy_shrunk_profile(profile_path, source, ShrinkLevel(level))
+            except Exception as e:
+                console.print(f"[red]Could not prepare the profile for upload: {e}[/red]")
+                sys.exit(1)
+            console.print(f"      Left out: {_format_size(left_out)}")
+            console.print(f"      Size: {_format_size(_get_size(source))}")
+        else:
+            console.print("\n[dim][1/4] Skipping shrink...[/dim]")
+
+        # Step 2: Package as tar.gz
+        console.print("[dim][2/4] Packaging profile...[/dim]")
+
         with tarfile.open(tar_path, "w:gz") as tar:
             # Add profile contents (not the directory itself)
-            for item in Path(profile_path).iterdir():
+            for item in source.iterdir():
                 tar.add(item, arcname=item.name)
 
         size_bytes = tar_path.stat().st_size
