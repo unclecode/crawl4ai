@@ -7,7 +7,6 @@ from urllib.parse import unquote
 import requests
 from .config import (
     DEFAULT_PROVIDER,
-    DEFAULT_PROVIDER_API_KEY,
     MIN_WORD_THRESHOLD,
     IMAGE_DESCRIPTION_MIN_WORD_THRESHOLD,
     PROVIDER_MODELS,
@@ -2633,10 +2632,11 @@ class LLMConfig:
                     (prefix for prefix in prefixes if provider.startswith(prefix)),
                     None,
                 )
-                self.api_token = PROVIDER_MODELS_PREFIXES.get(selected_prefix)                    
+                self.api_token = PROVIDER_MODELS_PREFIXES.get(selected_prefix)
             else:
-                self.provider = DEFAULT_PROVIDER
-                self.api_token = os.getenv(DEFAULT_PROVIDER_API_KEY)
+                # Unknown prefix: keep the provider and let LiteLLM read its
+                # own env var, instead of swapping in OpenAI (#2675)
+                self.api_token = None
         self.base_url = base_url
         self.temperature = temperature
         self.max_tokens = max_tokens
