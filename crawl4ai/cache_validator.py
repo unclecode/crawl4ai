@@ -124,6 +124,12 @@ class CacheValidator:
                         reason="Server returned 304 Not Modified"
                     )
 
+                if response.status_code == 429 or response.is_server_error:
+                    return ValidationResult(
+                        status=CacheValidationResult.ERROR,
+                        reason=f"Validation request failed with HTTP {response.status_code}"
+                    )
+
                 # Got 200, extract new headers for potential update
                 new_etag = response.headers.get("etag")
                 new_last_modified = response.headers.get("last-modified")
