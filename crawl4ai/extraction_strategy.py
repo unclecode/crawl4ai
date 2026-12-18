@@ -720,12 +720,24 @@ class LLMExtractionStrategy(ExtractionStrategy):
             self.total_usage.total_tokens += usage.total_tokens
 
             try:
-                content = response.choices[0].message.content
+                choice = response.choices[0]
+                content = choice.message.content
+                finish_reason = getattr(choice, "finish_reason", "unknown")
                 blocks = None
 
                 if not content:
-                    finish_reason = getattr(response.choices[0], "finish_reason", "unknown")
-                    blocks = [_LLMExtractionError(0, f"LLM returned no content (finish_reason: {finish_reason})")]
+                    blocks = [
+                        _LLMExtractionError(
+                            0,
+                            f"LLM returned no content (finish_reason: {finish_reason})",
+                        )
+                    ]
+                elif finish_reason == "length":
+                    return [
+                        _LLMExtractionError(
+                            ix, "LLM response was truncated (finish_reason: length)"
+                        )
+                    ]
                 elif self.force_json_response:
                     blocks = json.loads(_strip_markdown_fences(content))
                     if isinstance(blocks, dict):
@@ -906,12 +918,24 @@ class LLMExtractionStrategy(ExtractionStrategy):
             self.total_usage.total_tokens += usage.total_tokens
 
             try:
-                content = response.choices[0].message.content
+                choice = response.choices[0]
+                content = choice.message.content
+                finish_reason = getattr(choice, "finish_reason", "unknown")
                 blocks = None
 
                 if not content:
-                    finish_reason = getattr(response.choices[0], "finish_reason", "unknown")
-                    blocks = [_LLMExtractionError(0, f"LLM returned no content (finish_reason: {finish_reason})")]
+                    blocks = [
+                        _LLMExtractionError(
+                            0,
+                            f"LLM returned no content (finish_reason: {finish_reason})",
+                        )
+                    ]
+                elif finish_reason == "length":
+                    return [
+                        _LLMExtractionError(
+                            ix, "LLM response was truncated (finish_reason: length)"
+                        )
+                    ]
                 elif self.force_json_response:
                     blocks = json.loads(_strip_markdown_fences(content))
                     if isinstance(blocks, dict):
