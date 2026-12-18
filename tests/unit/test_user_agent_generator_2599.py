@@ -92,3 +92,23 @@ def test_ios_firefox(gen):
     assert "FxiOS/" in ua and "Gecko/20100101" not in ua and "rv:" not in ua, ua
     assert gen.parse_user_agent(ua) == {"firefox": ua.split("FxiOS/")[1].split(".")[0]}
     assert gen.generate_client_hints(ua) == ""
+
+
+@pytest.mark.parametrize("os_type", ["windows", "macos", "linux", "android", "ios"])
+@pytest.mark.parametrize("num_browsers", [1, 2, 3])
+def test_no_browser_type_builds_one_real_browser(gen, os_type, num_browsers):
+    # #2735: without browser_type the UA used to mix tokens from several browsers
+    for _ in range(50):
+        ua = gen.generate(os_type=os_type, num_browsers=num_browsers)
+        for t in ("AppleWebKit/", "Gecko/", "Chrome/", "Firefox/", "Edg/", "Version/"):
+            assert ua.count(t) <= 1, ua
+        if os_type not in ("macos", "ios"):
+            assert "Version/" not in ua and "605.1.15" not in ua, ua
+        if os_type == "ios":
+            assert "AppleWebKit/537.36" not in ua, ua
+        if os_type == "android" and "Chrome/" in ua:
+            assert "Mobile Safari/537.36" in ua, ua
+        if re.search(r"Edg/|EdgA/", ua):
+            assert re.search(r"Edg\w*/(\d+)", ua).group(1) == ua.split("Chrome/")[1].split(".")[0], ua
+        if "Firefox/" in ua and "FxiOS" not in ua:
+            assert "rv:" in ua and "AppleWebKit" not in ua, ua
