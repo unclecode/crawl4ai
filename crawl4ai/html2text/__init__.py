@@ -896,7 +896,10 @@ class HTML2Text(html.parser.HTMLParser):
                             + urlparse.urljoin(self.baseurl, link.attrs["href"])
                         )
                         if "title" in link.attrs and link.attrs["title"] is not None:
-                            self.out(" (" + link.attrs["title"] + ")")
+                            # Keep decoded titles inside a single reference definition.
+                            title = escape_md(link.attrs["title"]).replace("&", "&amp;")
+                            title = title.replace("\r", "&#13;").replace("\n", "&#10;")
+                            self.out(" (" + title + ")")
                         self.out("\n")
                     else:
                         newa.append(link)
@@ -1033,12 +1036,16 @@ class HTML2Text(html.parser.HTMLParser):
                         # blockquote continuation: add the greater than symbol
                         # to the new lines
                         indent = "> "
-                    wrapped = wrap(
-                        para,
-                        self.body_width,
-                        break_long_words=False,
-                        subsequent_indent=indent,
-                    )
+                    # A wrapped title can start a new Markdown block.
+                    if not self.inline_links and re.match(r"   \[\d+\]: ", para):
+                        wrapped = [para]
+                    else:
+                        wrapped = wrap(
+                            para,
+                            self.body_width,
+                            break_long_words=False,
+                            subsequent_indent=indent,
+                        )
                     result += "\n".join(wrapped)
                     if para.endswith("  "):
                         result += "  \n"
