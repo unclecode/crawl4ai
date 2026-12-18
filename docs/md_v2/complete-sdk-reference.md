@@ -544,7 +544,7 @@ Use this style if you have a **long-running** application or need full control o
 async def arun(
     url: str,
     config: Optional[CrawlerRunConfig] = None,
-    # Legacy parameters for backward compatibility...
+    **kwargs  # see 3.2
 ```
 
 ### 3.1 New Approach
@@ -563,9 +563,9 @@ async with AsyncWebCrawler(config=browser_cfg) as crawler:
     result = await crawler.arun("https://example.com/news", config=run_cfg)
 ```
 
-### 3.2 Legacy Parameters Still Accepted
+### 3.2 Crawl Parameters as Direct Arguments
 
-For **backward** compatibility, `arun()` can still accept direct arguments like `css_selector=...`, `word_count_threshold=...`, etc., but we strongly advise migrating them into a **`CrawlerRunConfig`**.
+`arun()` reads crawl parameters like `css_selector=...` or `word_count_threshold=...` from **`CrawlerRunConfig`** only. Passed as direct arguments, they are not applied. Without a config, a warning names them.
 
 ---
 
@@ -4260,12 +4260,11 @@ ecommerce_schema = {
 async def extract_ecommerce_data():
     strategy = JsonCssExtractionStrategy(ecommerce_schema, verbose=True)
 
-    config = CrawlerRunConfig()
+    config = CrawlerRunConfig(extraction_strategy=strategy)
 
     async with AsyncWebCrawler(verbose=True) as crawler:
         result = await crawler.arun(
             url="https://raw.githubusercontent.com/unclecode/crawl4ai/main/docs/examples/sample_ecommerce.html",
-            extraction_strategy=strategy,
             config=config
         )
 
@@ -5254,22 +5253,22 @@ async with AsyncWebCrawler() as crawler:
 ## Advanced Pattern
 ```python
 browser_config = BrowserConfig(headless=True, viewport_width=1920)
+strategy = LLMExtractionStrategy(
+    llm_config=LLMConfig(provider="openai/gpt-4", api_token="your-openai-token"),
+    instruction="Extract products with name and price"
+)
 crawler_config = CrawlerRunConfig(
     cache_mode=CacheMode.BYPASS,
     wait_for="css:.content",
     screenshot=True,
-    pdf=True
-)
-strategy = LLMExtractionStrategy(
-    llm_config=LLMConfig(provider="openai/gpt-4", api_token="your-openai-token"),
-    instruction="Extract products with name and price"
+    pdf=True,
+    extraction_strategy=strategy
 )
 
 async with AsyncWebCrawler(config=browser_config) as crawler:
     result = await crawler.arun(
         url="https://example.com",
-        config=crawler_config,
-        extraction_strategy=strategy
+        config=crawler_config
     )
 ```
 
