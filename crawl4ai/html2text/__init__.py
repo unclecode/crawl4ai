@@ -94,10 +94,17 @@ class HTML2Text(html.parser.HTMLParser):
         self.close_quote = config.CLOSE_QUOTE  # covered in cli
         self.include_sup_sub = config.INCLUDE_SUP_SUB  # covered in cli
 
+        self._callback_ends_line = False
         if out is None:
             self.out = self.outtextf
         else:
-            self.out = out
+
+            def track_line_end(text: str) -> None:
+                if text:
+                    self._callback_ends_line = text.endswith("\n")
+                out(text)
+
+            self.out = track_line_end
 
         # empty list to store output characters before they are "joined"
         self.outtextlist: List[str] = []
@@ -620,18 +627,21 @@ class HTML2Text(html.parser.HTMLParser):
         if tag == "dl" and start:
             self.p()  # Add paragraph break before list starts
             self.p_p = 0  # Reset paragraph state
-        
+
         elif tag == "dt" and start:
             if self.p_p == 0:  # If not first term
                 self.o("\n\n")  # Add spacing before new term-definition pair
             self.p_p = 0  # Reset paragraph state
-        
+
         elif tag == "dt" and not start:
             self.o("\n")  # Single newline between term and definition
-        
+
         elif tag == "dd" and start:
+            # Implicit term ends and adjacent descriptions may lack a break.
+            if not (self.lastWasNL or self._callback_ends_line):
+                self.pbr()
             self.o("    ")  # Indent definition
-        
+
         elif tag == "dd" and not start:
             self.p_p = 0
 
