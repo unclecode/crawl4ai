@@ -1,19 +1,51 @@
+import json
 import random
-from typing import Optional, Literal, List, Dict, Tuple
 import re
-
 from abc import ABC, abstractmethod
+from importlib.resources import files
+from typing import Dict, List, Literal, Optional, Tuple, Union
+
 from fake_useragent import UserAgent
 import requests
 from lxml import html
-import json
-from typing import Union
 
-# Matches the Chromium bundled with current Playwright; bump it with Playwright.
-DEFAULT_USER_AGENT = (
-    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
-)
+_DEFAULT_CHROMIUM_VERSION_FALLBACK = "158.0.0.0"
+
+
+def _load_default_user_agent() -> str:
+    chromium_version = _DEFAULT_CHROMIUM_VERSION_FALLBACK
+    try:
+        browsers_json = (
+            files("playwright")
+            .joinpath("driver", "package", "browsers.json")
+            .read_text(encoding="utf-8")
+        )
+        browsers = json.loads(browsers_json).get("browsers", [])
+        for browser in browsers:
+            if isinstance(browser, dict) and browser.get("name") == "chromium":
+                version = browser.get("browserVersion")
+                if isinstance(version, str):
+                    major = version.partition(".")[0]
+                    if major.isdigit():
+                        chromium_version = f"{major}.0.0.0"
+                break
+    except (
+        AttributeError,
+        ModuleNotFoundError,
+        OSError,
+        TypeError,
+        json.JSONDecodeError,
+    ):
+        # Keep a fallback for environments where Playwright is not installed.
+        pass
+
+    return (
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+        f"(KHTML, like Gecko) Chrome/{chromium_version} Safari/537.36"
+    )
+
+
+DEFAULT_USER_AGENT = _load_default_user_agent()
 
 class UAGen(ABC):
    @abstractmethod
@@ -475,4 +507,3 @@ if __name__ == "__main__":
     generator = OnlineUAGenerator()
     ua = generator.generate()
     print(ua)
-
