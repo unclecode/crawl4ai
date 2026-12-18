@@ -8,6 +8,7 @@ sanitize_input_encode, content hashing, and image scoring.
 import pytest
 
 from crawl4ai.utils import (
+    chunk_documents,
     extract_xml_data,
     extract_xml_data_legacy,
     normalize_url,
@@ -498,3 +499,26 @@ class TestImageScoring:
         """IMAGE_DESCRIPTION_MIN_WORD_THRESHOLD should exist."""
         from crawl4ai.config import IMAGE_DESCRIPTION_MIN_WORD_THRESHOLD
         assert isinstance(IMAGE_DESCRIPTION_MIN_WORD_THRESHOLD, (int, float))
+
+
+class TestChunkDocuments:
+    def test_overlap_at_threshold_raises_instead_of_looping(self):
+        with pytest.raises(ValueError, match="overlap"):
+            list(
+                chunk_documents(
+                    ["a b c d e f"],
+                    chunk_token_threshold=3,
+                    overlap=3,
+                    word_token_rate=1.0,
+                )
+            )
+
+    def test_valid_overlap_still_chunks(self):
+        assert list(
+            chunk_documents(
+                ["a b c d e f"],
+                chunk_token_threshold=3,
+                overlap=1,
+                word_token_rate=1.0,
+            )
+        ) == ["a b", "c d", "e f"]
