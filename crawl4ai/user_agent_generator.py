@@ -119,6 +119,29 @@ class ValidUAGenerator(UAGen):
        )
        return self.ua.random
 
+# Token and major version per browser. Chrome's token is also in Edge and Opera
+# UAs, and Safari's in every Chromium UA, so those are excluded.
+_BROWSER_VERSION_RE = {
+    "edge": r"Edg(?:A|iOS)?/(\d+)",
+    "chrome": r"(?:Chrome|CriOS)/(\d+)(?!.*(?:Edg\w*|OPR)/)",
+    "firefox": r"(?:Firefox|FxiOS)/(\d+)",
+    "safari": r"^(?!.*(?:Chrome|CriOS|Chromium|FxiOS|Edg\w*)/).*Version/(\d+)",
+}
+_MOBILE_RE = r"Mobi|Android|iPhone|iPad"
+
+
+def _browser_version(ua: str, browser: str) -> Optional[int]:
+    pattern = _BROWSER_VERSION_RE.get(browser.lower(), rf"{re.escape(browser)}/(\d+)")
+    m = re.search(pattern, ua, re.IGNORECASE)
+    return int(m.group(1)) if m else None
+
+
+def _matches_platform(ua: str, platform: str) -> bool:
+    if platform.lower() in ("desktop", "mobile"):
+        return bool(re.search(_MOBILE_RE, ua)) == (platform.lower() == "mobile")
+    return platform.lower() in ua.lower()
+
+
 class OnlineUAGenerator(UAGen):
    def __init__(self):
        self.agents = []
@@ -155,9 +178,11 @@ class OnlineUAGenerator(UAGen):
        if pct_threshold:
            filtered_agents = [a for a in filtered_agents if a['pct'] >= pct_threshold]
            
-       if browsers:
-           filtered_agents = [a for a in filtered_agents 
-                            if any(b.lower() in a['ua'].lower() for b in browsers)]
+       if browsers or min_version:
+           names = [browsers] if isinstance(browsers, str) else browsers or list(_BROWSER_VERSION_RE)
+           filtered_agents = [a for a in filtered_agents
+                            if any((v := _browser_version(a['ua'], b)) is not None and v >= min_version
+                                   for b in names)]
            
        if os:
            os_list = [os] if isinstance(os, str) else os
@@ -167,7 +192,7 @@ class OnlineUAGenerator(UAGen):
        if platforms:
            platform_list = [platforms] if isinstance(platforms, str) else platforms
            filtered_agents = [a for a in filtered_agents 
-                            if any(p.lower() in a['ua'].lower() for p in platform_list)]
+                            if any(_matches_platform(a['ua'], p) for p in platform_list)]
            
        return filtered_agents[0] if filtered_agents else {'ua': fallback, 'pct': 0}
 
@@ -212,7 +237,6 @@ class UserAgentGenerator():
             },
             "macos": {
                 "intel": "(Macintosh; Intel Mac OS X 10_15_7)",
-                "newer": "(Macintosh; Intel Mac OS X 10.15; rv:109.0)",
             },
             "linux": {
                 "generic": "(X11; Linux x86_64)",
@@ -248,7 +272,6 @@ class UserAgentGenerator():
             "gecko": [  # Added Gecko versions
                 "Gecko/20100101",
                 "Gecko/20100101",  # Firefox usually uses this constant version
-                "Gecko/2010010",
             ],
         }
 
@@ -426,23 +449,27 @@ class UserAgentGenerator():
 
     def get_random_platform(self, device_type, os_type, device_brand):
         """Helper method to get random platform based on constraints"""
-        platforms = (
-            self.desktop_platforms
-            if device_type == "desktop"
-            else self.mobile_platforms
-            if device_type == "mobile"
-            else {**self.desktop_platforms, **self.mobile_platforms}
-        )
+        if device_type == "desktop":
+            platforms = self.desktop_platforms
+        elif device_type == "mobile":
+            platforms = self.mobile_platforms
+        elif device_type is None:
+            platforms = {**self.desktop_platforms, **self.mobile_platforms}
+        else:
+            raise ValueError(f"Unsupported device_type: {device_type!r}")
 
         if os_type:
-            for platform_group in [self.desktop_platforms, self.mobile_platforms]:
-                if os_type in platform_group:
-                    platforms = {os_type: platform_group[os_type]}
-                    break
+            if os_type not in platforms:
+                raise ValueError(f"Unsupported os_type {os_type!r} for device_type {device_type!r}")
+            platforms = {os_type: platforms[os_type]}
+
+        if device_brand:
+            matches = [brands[device_brand] for brands in platforms.values() if device_brand in brands]
+            if not matches:
+                raise ValueError(f"Unsupported device_brand {device_brand!r} for the given device_type/os_type")
+            return random.choice(matches)
 
         os_key = random.choice(list(platforms.keys()))
-        if device_brand and device_brand in platforms[os_key]:
-            return platforms[os_key][device_brand]
         return random.choice(list(platforms[os_key].values()))
 
     def parse_user_agent(self, user_agent: str) -> Dict[str, str]:
