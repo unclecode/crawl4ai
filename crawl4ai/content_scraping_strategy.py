@@ -73,10 +73,42 @@ def parse_srcset(s: str) -> List[Dict]:
     if not s:
         return []
     variants = []
-    for part in s.split(","):
-        part = part.strip()
-        if not part:
+    # Commas can appear inside a URL (CDN transform params like
+    # "w_300,h_200,c_crop/sample.jpg", or base64 data: URLs), so splitting on
+    # every comma breaks those. Follow the HTML srcset parsing rules instead:
+    # a URL runs until whitespace, trailing commas on it end the candidate,
+    # otherwise the descriptor runs until the next comma.
+    candidates = []
+    pos, n = 0, len(s)
+    while pos < n:
+        while pos < n and (s[pos].isspace() or s[pos] == ","):
+            pos += 1
+        start = pos
+        while pos < n and not s[pos].isspace():
+            pos += 1
+        url = s[start:pos]
+        if not url:
+            break
+        if url.endswith(","):
+            candidates.append(url.rstrip(","))
             continue
+        while pos < n and s[pos].isspace():
+            pos += 1
+        start = pos
+        paren_depth = 0
+        while pos < n:
+            c = s[pos]
+            if c == "(":
+                paren_depth += 1
+            elif c == ")" and paren_depth:
+                paren_depth -= 1
+            elif c == "," and not paren_depth:
+                break
+            pos += 1
+        descriptor = s[start:pos].strip()
+        candidates.append(f"{url} {descriptor}" if descriptor else url)
+        pos += 1  # skip the comma
+    for part in candidates:
         parts = part.split()
         if len(parts) >= 1:
             url = parts[0]
