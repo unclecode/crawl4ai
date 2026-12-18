@@ -63,7 +63,6 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
     Attributes:
         browser_config (BrowserConfig): Configuration object containing browser settings.
         logger (AsyncLogger): Logger instance for recording events and errors.
-        _downloaded_files (List[str]): List of downloaded file paths.
         hooks (Dict[str, Callable]): Dictionary of hooks for custom behavior.
         browser_manager (BrowserManager): Manager for browser creation and management.
 
@@ -106,9 +105,6 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
         
         # Initialize browser adapter
         self.adapter = browser_adapter or PlaywrightAdapter()
-
-        # Initialize session management
-        self._downloaded_files = []
 
         # Initialize hooks system
         self.hooks = {
@@ -546,8 +542,9 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
         redirected_url = url
         redirected_status_code = None
 
-        # Reset downloaded files list for new crawl
-        self._downloaded_files = []
+        # Per crawl, so concurrent crawls don't mix up each other's files
+        downloaded_files = []
+        download_tasks = []
         
         # Initialize capture lists
         captured_requests = []
@@ -736,8 +733,10 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
             if self.browser_config.accept_downloads:
                 page.on(
                     "download",
-                    lambda download: asyncio.create_task(
-                        self._handle_download(download)
+                    lambda download: download_tasks.append(
+                        asyncio.create_task(
+                            self._handle_download(download, downloaded_files)
+                        )
                     ),
                 )
 
@@ -788,7 +787,9 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
                     except Error as e:
                         # Allow navigation to be aborted when downloading files
                         # This is expected behavior for downloads in some browser engines
-                        if 'net::ERR_ABORTED' in str(e) and self.browser_config.accept_downloads:
+                        if self.browser_config.accept_downloads and (
+                            'net::ERR_ABORTED' in str(e) or 'Download is starting' in str(e)
+                        ):
                             self.logger.info(
                                 message=f"Navigation aborted, likely due to file download: {url}",
                                 tag="GOTO",
@@ -1198,6 +1199,12 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
             if not is_local_content:
                 redirected_url = page.url  # Use current page URL to capture JS redirects
             
+            # Finish saving downloads before the page is torn down, which
+            # would cancel them. Capped at page_timeout so a stuck download
+            # can't hang the crawl.
+            if download_tasks:
+                await asyncio.wait(download_tasks, timeout=config.page_timeout / 1000)
+
             # Return complete response
             return AsyncCrawlResponse(
                 html=html,
@@ -1209,9 +1216,7 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
                 mhtml_data=mhtml_data,
                 get_delayed_content=get_delayed_content,
                 ssl_certificate=ssl_cert,
-                downloaded_files=(
-                    self._downloaded_files if self._downloaded_files else None
-                ),
+                downloaded_files=downloaded_files or None,
                 redirected_url=redirected_url,
                 redirected_status_code=redirected_status_code,
                 # Include captured data if enabled
@@ -1516,7 +1521,7 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
             )
             # Continue with normal flow even if virtual scroll fails
 
-    async def _handle_download(self, download):
+    async def _handle_download(self, download, downloaded_files):
         """
         Handle file downloads.
 
@@ -1530,13 +1535,16 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
 
         Args:
             download (Download): The Playwright download object
+            downloaded_files (List[str]): The crawl's list to add the saved path to
 
         Returns:
             None
         """
         try:
             suggested_filename = download.suggested_filename
-            download_path = _safe_download_filepath(self.browser_config.downloads_path, suggested_filename)
+            # Same default as BrowserManager uses when downloads_path is unset
+            downloads_path = self.browser_config.downloads_path or os.path.join(os.getcwd(), "downloads")
+            download_path = _safe_download_filepath(downloads_path, suggested_filename)
             # Playwright's save_as performs the write itself (no O_NOFOLLOW
             # hook), so reject a symlink planted at the target before writing.
             if os.path.islink(download_path):
@@ -1551,7 +1559,7 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
             start_time = time.perf_counter()
             await download.save_as(download_path)
             end_time = time.perf_counter()
-            self._downloaded_files.append(download_path)
+            downloaded_files.append(download_path)
 
             self.logger.success(
                 message="Downloaded {filename} successfully",
