@@ -988,50 +988,21 @@ Return only a JSON array of extracted tables following the specified format."""
         
         table = tables[0]  # Process first table
         
-        # Extract header rows (from thead or first rows with th)
-        header_rows = []
-        thead = table.xpath('.//thead')
-        if thead:
-            header_rows = thead[0].xpath('.//tr')
-        else:
-            # Look for rows with th elements
-            for row in table.xpath('.//tr'):
-                if row.xpath('.//th'):
-                    header_rows.append(row)
-                else:
+        # Select only rows owned by this table. Nested tables stay inside
+        # their cells when the containing row is serialized into a chunk.
+        header_rows = table.xpath("./thead/tr")
+        body_rows = table.xpath("./tr | ./tbody/tr")
+        footer_rows = table.xpath("./tfoot/tr")
+
+        if not header_rows:
+            for row in body_rows:
+                if not row.xpath("./th"):
                     break
-        
-        # Track if we found headers
-        has_headers = len(header_rows) > 0
-        
-        # Extract footer rows
-        footer_rows = []
-        tfoot = table.xpath('.//tfoot')
-        if tfoot:
-            footer_rows = tfoot[0].xpath('.//tr')
-        
-        # Extract body rows
-        body_rows = []
-        tbody = table.xpath('.//tbody')
-        if tbody:
-            body_rows = tbody[0].xpath('.//tr')
-        else:
-            # Get all rows that aren't headers or footers
-            all_rows = table.xpath('.//tr')
-            header_count = len(header_rows)
-            footer_count = len(footer_rows)
-            
-            if footer_count > 0:
-                body_rows = all_rows[header_count:-footer_count]
-            else:
-                body_rows = all_rows[header_count:]
-        
-        # If no headers found and no tbody, all rows are body rows
-        if not has_headers and not tbody:
-            body_rows = tables[0].xpath('.//tr')
-        
-        return header_rows, body_rows, footer_rows, has_headers
-    
+                header_rows.append(row)
+            body_rows = body_rows[len(header_rows):]
+
+        return header_rows, body_rows, footer_rows, bool(header_rows)
+
     def _create_smart_chunks(self, html_content: str) -> Tuple[List[str], bool]:
         """
         Create smart chunks of table HTML, preserving headers in each chunk.
