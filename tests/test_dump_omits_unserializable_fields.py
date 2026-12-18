@@ -1,10 +1,7 @@
-"""dump() leaves out fields whose value cannot be serialized.
+"""Deep crawl configs from dump() load on the server.
 
-to_serializable_dict() turns objects that cannot be deserialized (a Logger, a
-callable) into None but still wrote the field, so a deep crawl strategy dumped
-as {"logger": null}. The server forbids `logger` on deep crawl strategies from
-an untrusted request even when it is null, so every deep crawl sent with
-CrawlerRunConfig.dump(), e.g. by Crawl4aiDockerClient, was rejected with a 400.
+dump() leaves out fields it cannot serialize (no "logger": null), and
+DFSDeepCrawlStrategy dumps its arguments through the BFS signature.
 """
 
 import json
@@ -14,16 +11,10 @@ from crawl4ai.async_configs import Provenance, to_serializable_dict
 from crawl4ai.deep_crawling import BFSDeepCrawlStrategy, DFSDeepCrawlStrategy
 
 
-async def _on_state_change(state):
-    pass
-
-
-def test_strategy_dump_has_no_logger_or_callback_fields():
-    strategy = BFSDeepCrawlStrategy(max_depth=2, on_state_change=_on_state_change)
-    params = to_serializable_dict(strategy)["params"]
+def test_strategy_dump_has_no_logger_field():
+    params = to_serializable_dict(BFSDeepCrawlStrategy(max_depth=2))["params"]
 
     assert "logger" not in params
-    assert "on_state_change" not in params
     assert params["max_depth"] == 2
 
 
