@@ -3532,7 +3532,9 @@ def calculate_link_intrinsic_score(
                 # Calculate word overlap ratio
                 overlap = len(link_words & page_context['terms'])
                 if overlap > 0:
-                    relevance_ratio = overlap / min(len(link_words), 10)  # Cap to avoid over-weighting
+                    # Ten matching words earn the full bonus even on longer links.
+                    max_overlap = min(len(link_words), 10)
+                    relevance_ratio = min(overlap, max_overlap) / max_overlap
                     score += relevance_ratio * 2.0  # Up to 2 points for relevance
                     
         # 5. DOMAIN CONTEXT BONUSES (very fast string checks)
