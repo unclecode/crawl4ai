@@ -403,10 +403,11 @@ class ContentTypeFilter(URLFilter):
         self._check_extension = check_extension
 
         # Pre-compute extension map for allowed types
+        mapping = self._MIME_MAP if ext_map is None else ext_map
         self._ext_map = frozenset(
-            ext
-            for ext, mime in self._MIME_MAP.items()
-            if any(allowed in mime for allowed in self.allowed_types)
+            ext.lstrip(".").lower()
+            for ext, mime in mapping.items()
+            if any(allowed in mime.lower() for allowed in self.allowed_types)
         )
 
     @lru_cache(maxsize=1000)
