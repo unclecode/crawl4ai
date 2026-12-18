@@ -1201,9 +1201,12 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
             
             # Finish saving downloads before the page is torn down, which
             # would cancel them. Capped at page_timeout so a stuck download
-            # can't hang the crawl.
+            # can't hang the crawl; cancel the rest so none adds to the result
+            # after it's returned.
             if download_tasks:
-                await asyncio.wait(download_tasks, timeout=config.page_timeout / 1000)
+                _, pending = await asyncio.wait(download_tasks, timeout=config.page_timeout / 1000)
+                for t in pending:
+                    t.cancel()
 
             # Return complete response
             return AsyncCrawlResponse(
