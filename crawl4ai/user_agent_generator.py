@@ -414,6 +414,8 @@ class UserAgentGenerator():
         # Get platform string
         platform = self.get_random_platform(device_type, os_type, device_brand)
 
+        if browser_type == "firefox":
+            return self._firefox_ua(platform)
         if browser_type:
             return " ".join(["Mozilla/5.0", platform, *self.get_browser_tokens(browser_type)])
 
@@ -440,6 +442,21 @@ class UserAgentGenerator():
         components.extend(browser_stack)
 
         return " ".join(components)
+
+    def _firefox_ua(self, platform: str) -> str:
+        """Firefox puts rv:<major>.0 in the platform and sends a major-only version."""
+        major = random.choice(self.firefox_versions).split("/")[1].split(".")[0]
+        if "like Mac OS X" in platform:
+            # Firefox on iOS is WebKit-based and has its own token
+            return (f"Mozilla/5.0 {platform} AppleWebKit/605.1.15 (KHTML, like Gecko) "
+                    f"FxiOS/{major}.0 Mobile/15E148 Safari/605.1.15")
+        android = re.search(r"Android (\d+)", platform)
+        if android:
+            # Firefox for Android sends no device model and a versioned Gecko token
+            return (f"Mozilla/5.0 (Android {android.group(1)}; Mobile; rv:{major}.0) "
+                    f"Gecko/{major}.0 Firefox/{major}.0")
+        platform = platform.replace("Mac OS X 10_15_7", "Mac OS X 10.15")
+        return f"Mozilla/5.0 {platform[:-1]}; rv:{major}.0) Gecko/20100101 Firefox/{major}.0"
 
     def generate_with_client_hints(self, **kwargs) -> Tuple[str, str]:
         """Generate both user agent and matching client hints"""
@@ -478,7 +495,7 @@ class UserAgentGenerator():
             "chrome": r"Chrome/(\d+)",
             "edge": r"Edg/(\d+)",
             "safari": r"Version/(\d+)",
-            "firefox": r"Firefox/(\d+)",
+            "firefox": r"(?:Firefox|FxiOS)/(\d+)",
         }
 
         result = {}

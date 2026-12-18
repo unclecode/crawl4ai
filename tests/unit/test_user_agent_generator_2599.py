@@ -1,5 +1,7 @@
 """User-agent generators must honor the constraints they're given (#2599)."""
 
+import re
+
 import pytest
 
 from crawl4ai.user_agent_generator import OnlineUAGenerator, UserAgentGenerator
@@ -66,3 +68,27 @@ def test_online_filters(online, kwargs, expected):
 def test_online_chrome_skips_edge(online):
     online.agents = online.agents[1:]  # Edge first
     assert online.generate(browsers=["chrome"])["ua"] == ANDROID
+
+
+@pytest.mark.parametrize("os_type, platform", [
+    ("windows", r"\(Windows NT 10\.0; (Win64; x64|WOW64); rv:(\d+)\.0\)"),
+    ("macos", r"\(Macintosh; Intel Mac OS X 10\.15; rv:(\d+)\.0\)"),
+    ("linux", r"\(X11; [^)]*; rv:(\d+)\.0\)"),
+])
+def test_desktop_firefox_has_matching_rv(gen, os_type, platform):
+    for _ in range(30):
+        ua = gen.generate(os_type=os_type, browser_type="firefox")
+        m = re.fullmatch(rf"Mozilla/5\.0 {platform} Gecko/20100101 Firefox/(\d+)\.0", ua)
+        assert m and m.group(m.lastindex - 1) == m.group(m.lastindex), ua
+
+
+def test_android_firefox(gen):
+    ua = gen.generate(os_type="android", browser_type="firefox")
+    assert re.fullmatch(r"Mozilla/5\.0 \(Android \d+; Mobile; rv:(\d+)\.0\) Gecko/\1\.0 Firefox/\1\.0", ua), ua
+
+
+def test_ios_firefox(gen):
+    ua = gen.generate(device_brand="iphone", browser_type="firefox")
+    assert "FxiOS/" in ua and "Gecko/20100101" not in ua and "rv:" not in ua, ua
+    assert gen.parse_user_agent(ua) == {"firefox": ua.split("FxiOS/")[1].split(".")[0]}
+    assert gen.generate_client_hints(ua) == ""
