@@ -723,9 +723,14 @@ class LLMExtractionStrategy(ExtractionStrategy):
                 content = response.choices[0].message.content
                 blocks = None
 
-                if not content:
+                if not content or not content.strip():
                     finish_reason = getattr(response.choices[0], "finish_reason", "unknown")
-                    blocks = [_LLMExtractionError(0, f"LLM returned no content (finish_reason: {finish_reason})")]
+                    # Preserve the cache marker and skip success normalization below.
+                    return [
+                        _LLMExtractionError(
+                            ix, f"LLM returned no content (finish_reason: {finish_reason})"
+                        )
+                    ]
                 elif self.force_json_response:
                     blocks = json.loads(_strip_markdown_fences(content))
                     if isinstance(blocks, dict):
@@ -909,9 +914,14 @@ class LLMExtractionStrategy(ExtractionStrategy):
                 content = response.choices[0].message.content
                 blocks = None
 
-                if not content:
+                if not content or not content.strip():
                     finish_reason = getattr(response.choices[0], "finish_reason", "unknown")
-                    blocks = [_LLMExtractionError(0, f"LLM returned no content (finish_reason: {finish_reason})")]
+                    # Preserve the cache marker and skip success normalization below.
+                    return [
+                        _LLMExtractionError(
+                            ix, f"LLM returned no content (finish_reason: {finish_reason})"
+                        )
+                    ]
                 elif self.force_json_response:
                     blocks = json.loads(_strip_markdown_fences(content))
                     if isinstance(blocks, dict):
