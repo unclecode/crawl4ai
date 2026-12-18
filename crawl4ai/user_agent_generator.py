@@ -408,40 +408,21 @@ class UserAgentGenerator():
             os_type: 'windows', 'macos', 'linux', 'android', 'ios'
             device_brand: Specific device brand
             browser_type: 'chrome', 'edge', 'safari', or 'firefox'
-            num_browsers: Number of browser specifications (1-3), used only
-                when browser_type is not given
+            num_browsers: Ignored. Kept so old calls still work (#2735)
         """
         # Get platform string
         platform = self.get_random_platform(device_type, os_type, device_brand)
 
+        if not browser_type:
+            # Pick one real browser; Safari only runs on Apple platforms
+            choices = ["chrome", "edge", "firefox"]
+            if "Macintosh" in platform or "like Mac OS X" in platform:
+                choices.append("safari")
+            browser_type = random.choice(choices)
+
         if browser_type == "firefox":
             return self._firefox_ua(platform)
-        if browser_type:
-            return " ".join(["Mozilla/5.0", platform, *self.get_browser_tokens(browser_type)])
-
-        # Start with Mozilla
-        components = ["Mozilla/5.0", platform]
-
-        # Add browser stack
-        browser_stack = self.get_browser_stack(num_browsers)
-
-        # Add appropriate legacy token based on browser stack
-        if "Firefox" in str(browser_stack) or browser_type == "firefox":
-            components.append(random.choice(self.rendering_engines["gecko"]))
-        elif "Chrome" in str(browser_stack) or "Safari" in str(browser_stack) or browser_type == "chrome":
-            components.append(self.rendering_engines["chrome_webkit"])
-            components.append("(KHTML, like Gecko)")
-        elif "Edge" in str(browser_stack) or browser_type == "edge":
-            components.append(self.rendering_engines["safari_webkit"])
-            components.append("(KHTML, like Gecko)")
-        elif "Safari" in str(browser_stack) or browser_type == "safari":
-            components.append(self.rendering_engines["chrome_webkit"])
-            components.append("(KHTML, like Gecko)")
-
-        # Add browser versions
-        components.extend(browser_stack)
-
-        return " ".join(components)
+        return " ".join(["Mozilla/5.0", platform, *self.get_browser_tokens(browser_type)])
 
     def _firefox_ua(self, platform: str) -> str:
         """Firefox puts rv:<major>.0 in the platform and sends a major-only version."""

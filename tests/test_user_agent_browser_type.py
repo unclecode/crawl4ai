@@ -52,9 +52,3 @@ def test_unknown_browser_type_is_rejected():
     with pytest.raises(ValueError):
         UserAgentGenerator().generate(browser_type="opera")
 
-
-def test_no_browser_type_keeps_the_random_stack(monkeypatch):
-    generator = UserAgentGenerator()
-    monkeypatch.setattr(generator, "get_browser_stack", lambda num_browsers: ["Firefox/119.0"])
-
-    assert generator.generate(num_browsers=1).endswith("Firefox/119.0")
