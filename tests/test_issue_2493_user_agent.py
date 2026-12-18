@@ -52,9 +52,7 @@ def test_default_user_agent_uses_playwright_chromium_version(monkeypatch):
     monkeypatch.setattr(
         user_agent_generator, "files", lambda package: BrowserManifest(), raising=False
     )
-    default_user_agent = DEFAULT_USER_AGENT
-    if hasattr(user_agent_generator, "_load_default_user_agent"):
-        default_user_agent = user_agent_generator._load_default_user_agent()
+    default_user_agent = user_agent_generator._load_default_user_agent()
 
     assert "Chrome/159.0.0.0" in default_user_agent
     assert UAGen.generate_client_hints(default_user_agent).startswith(
@@ -198,3 +196,15 @@ async def test_per_run_user_agent_keeps_user_sec_ch_ua(server, run_ua):
     run = CrawlerRunConfig(cache_mode=CacheMode.BYPASS, user_agent=run_ua)
     await _crawl(url, BrowserConfig(headless=True, headers={"sec-ch-ua": custom}), run)
     assert _headers(seen)["sec-ch-ua"] == custom
+
+
+def test_default_user_agent_falls_back_on_unreadable_manifest(monkeypatch):
+    class BadManifest:
+        def joinpath(self, *parts):
+            return self
+
+        def read_text(self, encoding="utf-8"):
+            raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+
+    monkeypatch.setattr(user_agent_generator, "files", lambda package: BadManifest())
+    assert "Chrome/158.0.0.0" in user_agent_generator._load_default_user_agent()

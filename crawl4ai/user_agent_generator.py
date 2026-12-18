@@ -29,14 +29,9 @@ def _load_default_user_agent() -> str:
                     if major.isdigit():
                         chromium_version = f"{major}.0.0.0"
                 break
-    except (
-        AttributeError,
-        ModuleNotFoundError,
-        OSError,
-        TypeError,
-        json.JSONDecodeError,
-    ):
-        # Keep a fallback for environments where Playwright is not installed.
+    except Exception:
+        # Runs at import time: any failure (no Playwright, odd manifest) must
+        # fall back, never break `import crawl4ai`.
         pass
 
     return (
