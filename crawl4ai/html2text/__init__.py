@@ -118,7 +118,6 @@ class HTML2Text(html.parser.HTMLParser):
         self.pre = False
         self.startpre = False
         self.code = False
-        self.quote = False
         self.br_toggle = ""
         self.lastWasNL = False
         self.lastWasList = False
@@ -503,11 +502,7 @@ class HTML2Text(html.parser.HTMLParser):
                 self.abbr_data = None
 
         if tag == "q":
-            if not self.quote:
-                self.o(self.open_quote)
-            else:
-                self.o(self.close_quote)
-            self.quote = not self.quote
+            self.o(self.open_quote if start else self.close_quote)
 
         def link_url(self: HTML2Text, link: str, title: str = "") -> None:
             url = urlparse.urljoin(self.baseurl, link)
