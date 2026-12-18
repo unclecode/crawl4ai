@@ -12,6 +12,43 @@ from . import DeepCrawlStrategy
 from ..types import AsyncWebCrawler, BaseDispatcher, CrawlerRunConfig, CrawlResult
 from ..utils import normalize_url_for_deep_crawl, efficient_normalize_url_for_deep_crawl
 from math import inf as infinity
+from math import isfinite
+
+
+def _checkpoint_score(value: Any) -> Optional[float]:
+    """Keep JSON-compatible numeric scores, with an absent score left unknown."""
+    if type(value) is int or (isinstance(value, float) and isfinite(value)):
+        return value
+    return None
+
+
+class _BFSFrontier(list[Tuple[str, Optional[str]]]):
+    """Retain score metadata alongside the URL/parent pairs passed to hooks."""
+
+    def __init__(self, entries=()):
+        super().__init__(entries)
+        self.scores: Dict[str, Optional[float]] = {}
+
+    @classmethod
+    def from_pending(cls, pending: List[Dict[str, Any]]) -> "_BFSFrontier":
+        frontier = cls()
+        for item in pending:
+            url = item["url"]
+            frontier.append((url, item["parent_url"]))
+            # Parent lookup also uses the first occurrence in a resumed level.
+            frontier.scores.setdefault(url, _checkpoint_score(item.get("score")))
+        return frontier
+
+    def pending(self) -> List[Dict[str, Any]]:
+        items = []
+        for url, parent_url in self:
+            item = {"url": url, "parent_url": parent_url}
+            score = _checkpoint_score(self.scores.get(url))
+            if score is not None:
+                item["score"] = score
+            items.append(item)
+        return items
+
 
 class BFSDeepCrawlStrategy(DeepCrawlStrategy):
     """
@@ -200,11 +237,9 @@ class BFSDeepCrawlStrategy(DeepCrawlStrategy):
             
         # Process the final selected links
         for url, score in valid_links:
-            # attach the score to metadata if needed
-            if score:
-                result.metadata = result.metadata or {}
-                result.metadata["score"] = score
             next_level.append((url, source_url))
+            if self.url_scorer and isinstance(next_level, _BFSFrontier):
+                next_level.scores.setdefault(url, score)
             depths[url] = next_depth
 
     async def _arun_batch(
@@ -223,17 +258,16 @@ class BFSDeepCrawlStrategy(DeepCrawlStrategy):
         # Conditional state initialization for resume support
         if self._resume_state:
             visited = set(self._resume_state.get("visited", []))
-            current_level = [
-                (item["url"], item["parent_url"])
-                for item in self._resume_state.get("pending", [])
-            ]
+            current_level = _BFSFrontier.from_pending(
+                self._resume_state.get("pending", [])
+            )
             depths = dict(self._resume_state.get("depths", {}))
             self._pages_crawled = self._resume_state.get("pages_crawled", 0)
         else:
             # Original initialization
             visited: Set[str] = set()
             # current_level holds tuples: (url, parent_url)
-            current_level: List[Tuple[str, Optional[str]]] = [(start_url, None)]
+            current_level = _BFSFrontier([(start_url, None)])
             depths: Dict[str, int] = {start_url: 0}
             self._pages_crawled = 0
 
@@ -250,13 +284,13 @@ class BFSDeepCrawlStrategy(DeepCrawlStrategy):
                 self.logger.info("Crawl cancelled by user")
                 break
 
-            next_level: List[Tuple[str, Optional[str]]] = []
+            next_level = _BFSFrontier()
             # Siblings in a level queue links before the level's own pages are all
             # counted, so cap the level to the budget left before fetching it.
             # max_pages defaults to infinity, which is not a valid slice index.
             remaining = self.max_pages - self._pages_crawled
             if remaining < len(current_level):
-                current_level = current_level[:max(int(remaining), 0)]
+                del current_level[max(int(remaining), 0) :]
             urls = [url for url, _ in current_level]
             # reversed() keeps first-parent-wins if a resumed level repeats a URL
             parents = dict(reversed(current_level))
@@ -280,6 +314,9 @@ class BFSDeepCrawlStrategy(DeepCrawlStrategy):
                 result.metadata["depth"] = depth
                 parent_url = parents.get(url)
                 result.metadata["parent_url"] = parent_url
+                score = current_level.scores.get(url) if url in parents else None
+                if score is not None:
+                    result.metadata["score"] = score
                 results.append(result)
 
                 # Only discover links from successful crawls
@@ -295,7 +332,7 @@ class BFSDeepCrawlStrategy(DeepCrawlStrategy):
                         state = {
                             "strategy_type": "bfs",
                             "visited": list(visited),
-                            "pending": [{"url": u, "parent_url": p} for u, p in next_level],
+                            "pending": next_level.pending(),
                             "depths": depths,
                             "pages_crawled": self._pages_crawled,
                             "cancelled": self._cancel_event.is_set(),
@@ -310,7 +347,7 @@ class BFSDeepCrawlStrategy(DeepCrawlStrategy):
             state = {
                 "strategy_type": "bfs",
                 "visited": list(visited),
-                "pending": [{"url": u, "parent_url": p} for u, p in current_level],
+                "pending": current_level.pending(),
                 "depths": depths,
                 "pages_crawled": self._pages_crawled,
                 "cancelled": True,
@@ -336,16 +373,15 @@ class BFSDeepCrawlStrategy(DeepCrawlStrategy):
         # Conditional state initialization for resume support
         if self._resume_state:
             visited = set(self._resume_state.get("visited", []))
-            current_level = [
-                (item["url"], item["parent_url"])
-                for item in self._resume_state.get("pending", [])
-            ]
+            current_level = _BFSFrontier.from_pending(
+                self._resume_state.get("pending", [])
+            )
             depths = dict(self._resume_state.get("depths", {}))
             self._pages_crawled = self._resume_state.get("pages_crawled", 0)
         else:
             # Original initialization
             visited: Set[str] = set()
-            current_level: List[Tuple[str, Optional[str]]] = [(start_url, None)]
+            current_level = _BFSFrontier([(start_url, None)])
             depths: Dict[str, int] = {start_url: 0}
             self._pages_crawled = 0
 
@@ -355,13 +391,13 @@ class BFSDeepCrawlStrategy(DeepCrawlStrategy):
                 self.logger.info("Crawl cancelled by user")
                 break
 
-            next_level: List[Tuple[str, Optional[str]]] = []
+            next_level = _BFSFrontier()
             # Siblings in a level queue links before the level's own pages are all
             # counted, so cap the level to the budget left before fetching it.
             # max_pages defaults to infinity, which is not a valid slice index.
             remaining = self.max_pages - self._pages_crawled
             if remaining < len(current_level):
-                current_level = current_level[:max(int(remaining), 0)]
+                del current_level[max(int(remaining), 0) :]
             if not current_level:
                 self.logger.info(f"Max pages limit ({self.max_pages}) reached, stopping crawl")
                 break
@@ -387,6 +423,9 @@ class BFSDeepCrawlStrategy(DeepCrawlStrategy):
                 result.metadata["depth"] = depth
                 parent_url = parents.get(url)
                 result.metadata["parent_url"] = parent_url
+                score = current_level.scores.get(url) if url in parents else None
+                if score is not None:
+                    result.metadata["score"] = score
                 
                 # Count only successful crawls
                 if result.success:
@@ -409,7 +448,7 @@ class BFSDeepCrawlStrategy(DeepCrawlStrategy):
                         state = {
                             "strategy_type": "bfs",
                             "visited": list(visited),
-                            "pending": [{"url": u, "parent_url": p} for u, p in next_level],
+                            "pending": next_level.pending(),
                             "depths": depths,
                             "pages_crawled": self._pages_crawled,
                             "cancelled": self._cancel_event.is_set(),
@@ -429,7 +468,7 @@ class BFSDeepCrawlStrategy(DeepCrawlStrategy):
             state = {
                 "strategy_type": "bfs",
                 "visited": list(visited),
-                "pending": [{"url": u, "parent_url": p} for u, p in current_level],
+                "pending": current_level.pending(),
                 "depths": depths,
                 "pages_crawled": self._pages_crawled,
                 "cancelled": True,
