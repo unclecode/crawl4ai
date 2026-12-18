@@ -127,6 +127,38 @@ class BrowserConfig:
     - Modifies browser fingerprints to avoid basic bot detection.
     - Default is `False`. Recommended for sites with bot protection.
 
+### Attach to a browser you already run
+
+Supply the complete browser WebSocket URL in `cdp_url`. For a hosted browser, use the private URL supplied by its operator. For example, the [Cloudbrowser CLI reference](https://cloudbrowser.tv/docs/cli) shows how to create a CDP link. Keep a credential-bearing URL in your process environment.
+
+The default behavior can reuse an open page in the browser's default context and navigate it to the crawl URL. Set `create_isolated_context=True` when you want to leave an existing tab alone. The isolated context starts without the default context's session state unless you supply it explicitly. Enable `cdp_cleanup_on_close` to release the crawler's local Playwright resources when the context manager exits. The external Chrome process stays running.
+
+```python
+import asyncio
+import os
+
+from crawl4ai import AsyncWebCrawler, BrowserConfig
+
+
+async def main():
+    config = BrowserConfig(
+        browser_mode="custom",
+        cdp_url=os.environ["BROWSER_CDP_URL"],
+        create_isolated_context=True,
+        cdp_cleanup_on_close=True,
+    )
+    async with AsyncWebCrawler(config=config) as crawler:
+        result = await crawler.arun(os.environ["PAGE_URL"])
+        if not result.success:
+            raise RuntimeError(result.error_message)
+        print(result.markdown)
+
+
+asyncio.run(main())
+```
+
+Set `PAGE_URL` to a website you are authorized to crawl.
+
 ### Helper Methods
 
 Both configuration classes provide a `clone()` method to create modified copies:
