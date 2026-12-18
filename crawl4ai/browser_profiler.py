@@ -80,6 +80,16 @@ def _format_size(n: int) -> str:
     return f"{n:.1f} TB"
 
 
+def _shrink_target(profile: Path) -> Path:
+    # Chrome profiles may have data in Default/ subdirectory
+    return profile / "Default" if (profile / "Default").is_dir() else profile
+
+
+def _is_kept(name: str, level: ShrinkLevel) -> bool:
+    keep = KEEP_PATTERNS[level]
+    return level == ShrinkLevel.NONE or any(name == p or name.startswith(p) for p in keep)
+
+
 def shrink_profile(
     profile_path: str,
     level: ShrinkLevel = ShrinkLevel.AGGRESSIVE,
@@ -103,16 +113,12 @@ def shrink_profile(
     if not profile.exists() or not profile.is_dir():
         raise ValueError(f"Profile not found: {profile_path}")
 
-    # Chrome profiles may have data in Default/ subdirectory
-    target = profile / "Default" if (profile / "Default").is_dir() else profile
-
-    keep = KEEP_PATTERNS[level]
+    target = _shrink_target(profile)
     result = {"removed": [], "kept": [], "bytes_freed": 0, "errors": [], "size_before": _get_size(profile)}
 
     for item in target.iterdir():
         name = item.name
-        # Check if item matches any keep pattern
-        if any(name == p or name.startswith(p) for p in keep):
+        if _is_kept(name, level):
             result["kept"].append(name)
         else:
             size = _get_size(item)
@@ -129,6 +135,50 @@ def shrink_profile(
 
     result["size_after"] = _get_size(profile) if not dry_run else None
     return result
+
+
+def copy_shrunk_profile(
+    profile_path: str,
+    dest: str,
+    level: ShrinkLevel = ShrinkLevel.AGGRESSIVE,
+) -> int:
+    """
+    Copy a profile to dest, keeping only what shrink_profile() would keep.
+
+    The source profile is never modified, and any copy error is raised. Copying
+    only the kept items skips the caches instead of copying and then deleting them.
+
+    Returns:
+        Bytes left out of the copy.
+    """
+    profile = Path(profile_path)
+    if not profile.is_dir():
+        raise ValueError(f"Profile not found: {profile_path}")
+
+    def copy(src: Path, dst: Path) -> None:
+        if src.is_dir() and not src.is_symlink():
+            shutil.copytree(src, dst, symlinks=True)
+        else:
+            shutil.copy2(src, dst, follow_symlinks=False)
+
+    target = _shrink_target(profile)
+    out = Path(dest)
+    out.mkdir(parents=True)
+    if target != profile:
+        # shrink_profile only filters inside Default/; copy the rest as-is
+        for item in profile.iterdir():
+            if item != target:
+                copy(item, out / item.name)
+        out = out / target.name
+        out.mkdir()
+
+    left_out = 0
+    for item in target.iterdir():
+        if _is_kept(item.name, level):
+            copy(item, out / item.name)
+        else:
+            left_out += _get_size(item)
+    return left_out
 
 
 class BrowserProfiler:
