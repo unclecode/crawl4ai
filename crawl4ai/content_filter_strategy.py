@@ -30,6 +30,34 @@ from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from .async_logger import AsyncLogger, LogLevel, LogColor
 
+_CJK_RUN_PATTERN = r"[㐀-鿿぀-ヿ가-힯฀-๿]+"
+_CJK_SEGMENT_PATTERN = rf"({_CJK_RUN_PATTERN})"
+
+
+def _tokenize_bm25_text(text: str) -> list[tuple[str, bool]]:
+    """Split words and add character bigrams for unspaced CJK/Thai runs."""
+    tokens: list[tuple[str, bool]] = []
+    for word in text.lower().split():
+        for segment in re.split(_CJK_SEGMENT_PATTERN, word):
+            if not segment:
+                continue
+            if re.fullmatch(_CJK_RUN_PATTERN, segment):
+                if len(segment) == 1:
+                    tokens.append((segment, True))
+                else:
+                    tokens.extend(
+                        (segment[i : i + 2], True) for i in range(len(segment) - 1)
+                    )
+            else:
+                tokens.append((segment, False))
+    return tokens
+
+
+def _clean_bm25_tokens(tokens: list[tuple[str, bool]]) -> list[str]:
+    """Apply ordinary stop-word filtering without dropping short CJK bigrams."""
+    ordinary = set(clean_tokens([token for token, is_cjk in tokens if not is_cjk]))
+    return [token for token, is_cjk in tokens if is_cjk or token in ordinary]
+
 
 class RelevantContentFilter(ABC):
     """Abstract base class for content filtering strategies"""
@@ -483,27 +511,31 @@ class BM25ContentFilter(RelevantContentFilter):
         #                 for _, chunk, _, _ in candidates]
         # tokenized_query = [ps.stem(word) for word in query.lower().split()]
 
+        raw_corpus = [_tokenize_bm25_text(chunk) for _, chunk, _, _ in candidates]
+        raw_query = _tokenize_bm25_text(query)
+
         if self.use_stemming:
             tokenized_corpus = [
-                [self.stemmer.stemWord(word) for word in chunk.lower().split()]
-                for _, chunk, _, _ in candidates
+                _clean_bm25_tokens(
+                    [
+                        (
+                            self.stemmer.stemWord(token) if not is_cjk else token,
+                            is_cjk,
+                        )
+                        for token, is_cjk in doc
+                    ]
+                )
+                for doc in raw_corpus
             ]
-            tokenized_query = [
-                self.stemmer.stemWord(word) for word in query.lower().split()
-            ]
+            tokenized_query = _clean_bm25_tokens(
+                [
+                    (self.stemmer.stemWord(token) if not is_cjk else token, is_cjk)
+                    for token, is_cjk in raw_query
+                ]
+            )
         else:
-            tokenized_corpus = [
-                chunk.lower().split() for _, chunk, _, _ in candidates
-            ]
-            tokenized_query = query.lower().split()
-
-        # tokenized_corpus = [[self.stemmer.stemWord(word) for word in tokenize_text(chunk.lower())]
-        #            for _, chunk, _, _ in candidates]
-        # tokenized_query = [self.stemmer.stemWord(word) for word in tokenize_text(query.lower())]
-
-        # Clean from stop words and noise
-        tokenized_corpus = [clean_tokens(tokens) for tokens in tokenized_corpus]
-        tokenized_query = clean_tokens(tokenized_query)
+            tokenized_corpus = [_clean_bm25_tokens(doc) for doc in raw_corpus]
+            tokenized_query = _clean_bm25_tokens(raw_query)
 
         bm25 = BM25Okapi(tokenized_corpus)
         scores = bm25.get_scores(tokenized_query)
