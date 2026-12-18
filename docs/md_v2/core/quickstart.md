@@ -373,6 +373,7 @@ Some sites require multiple “page clicks” or dynamic JavaScript updates. Bel
 
 ```python
 import asyncio
+import json
 from crawl4ai import AsyncWebCrawler, BrowserConfig, CrawlerRunConfig, CacheMode
 from crawl4ai import JsonCssExtractionStrategy
 
