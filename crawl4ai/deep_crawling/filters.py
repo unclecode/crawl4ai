@@ -614,9 +614,9 @@ class SEOFilter(URLFilter):
         self._weights = weights or self.DEFAULT_WEIGHTS
         self._kw_patterns = (
             re.compile(
-                r"\b({})\b".format("|".join(map(re.escape, keywords or []))), re.I
+                r"\b({})\b".format("|".join(map(re.escape, self._keywords))), re.I
             )
-            if keywords
+            if self._keywords
             else None
         )
 

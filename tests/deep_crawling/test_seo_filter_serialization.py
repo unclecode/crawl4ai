@@ -35,3 +35,14 @@ def test_default_filter_serializes_without_keywords_or_weights():
     back = round_trip(SEOFilter())
     assert back.keywords is None
     assert back._weights == SEOFilter.DEFAULT_WEIGHTS
+
+
+def test_keywords_from_a_generator_build_the_same_pattern():
+    from_generator = SEOFilter(keywords=(k for k in ["python", "c++"]))
+
+    assert from_generator.keywords == ["python", "c++"]
+    assert (
+        from_generator._kw_patterns.pattern
+        == SEOFilter(keywords=["python", "c++"])._kw_patterns.pattern
+    )
+    assert from_generator._score_keyword_presence("Cooking recipes") == 0.0
