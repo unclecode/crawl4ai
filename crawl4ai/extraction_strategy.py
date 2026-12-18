@@ -2666,8 +2666,9 @@ class RegexExtractionStrategy(ExtractionStrategy):
         # Keep the constructor arguments: to_serializable_dict() reads them
         # back by name, so without them CrawlerRunConfig.dump() (and the Docker
         # client) sent this strategy with no patterns at all.
-        if custom is not None and not isinstance(custom, dict):
-            custom = list(custom)
+        if custom is not None:
+            # Keep the saved rules in sync with what we compile below.
+            custom = dict(custom) if isinstance(custom, dict) else list(custom)
         self.pattern = int(pattern)  # plain int, so dump() needs no enum
         self.custom = custom
 
