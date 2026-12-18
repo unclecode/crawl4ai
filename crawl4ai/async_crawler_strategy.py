@@ -1246,11 +1246,18 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
                 except Exception:
                     pass
 
-                # Close the page unless it's the last one in a headless/managed browser
+                # Close the page. If it's the last one in a headless/managed
+                # browser, open an empty page first so the browser stays up;
+                # keeping the crawled page would leave its scripts running (#2657).
                 try:
                     all_contexts = page.context.browser.contexts
                     total_pages = sum(len(context.pages) for context in all_contexts)
-                    if not (total_pages <= 1 and (self.browser_config.use_managed_browser or self.browser_config.headless)):
+                    if total_pages <= 1 and (self.browser_config.use_managed_browser or self.browser_config.headless):
+                        # get_page() reuses this page as-is, so give it stealth now
+                        blank = await page.context.new_page()
+                        await self.browser_manager._apply_stealth_to_page(blank)
+                    # Another crawl may have picked this page up since it was released
+                    if page not in self.browser_manager._get_pages_in_use():
                         await page.close()
                 except Exception:
                     pass
