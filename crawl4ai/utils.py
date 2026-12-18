@@ -135,6 +135,12 @@ def chunk_documents(
     Yields:
         Text chunks as strings
     """
+    if chunk_token_threshold <= 0:
+        raise ValueError("chunk_token_threshold must be positive")
+    if overlap < 0 or overlap >= chunk_token_threshold:
+        raise ValueError("overlap must be at least 0 and less than chunk_token_threshold")
+    if tokenizer is None and word_token_rate <= 0:
+        raise ValueError("word_token_rate must be positive")
     token_queue = deque()
     contribution_queue = deque()
     current_token_count = 0.0
