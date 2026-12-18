@@ -360,7 +360,7 @@ class UserAgentGenerator():
 
         return browser_stack
 
-    def get_browser_tokens(self, browser_type: str) -> List[str]:
+    def get_browser_tokens(self, browser_type: str, platform: str = "") -> List[str]:
         """
         Get the tokens a real browser of this type sends after the platform.
 
@@ -369,18 +369,30 @@ class UserAgentGenerator():
 
         Args:
             browser_type: 'chrome', 'edge', 'safari', or 'firefox'
+            platform: The platform string, so mobile browsers get their own tokens
 
         Returns:
             List[str]: The engine and version tokens, in order.
         """
+        ios = "like Mac OS X" in platform
+        safari_tail = ["Mobile", "Safari/537.36"] if "Android" in platform else ["Safari/537.36"]
         chromium = [self.rendering_engines["chrome_webkit"], "(KHTML, like Gecko)"]
+        ios_webkit = [self.rendering_engines["safari_webkit"], "(KHTML, like Gecko)"]
         if browser_type == "chrome":
-            return chromium + [random.choice(self.chrome_versions), "Safari/537.36"]
+            chrome = random.choice(self.chrome_versions)
+            if ios:
+                # Chrome on iOS is WebKit-based and sends CriOS
+                return ios_webkit + [chrome.replace("Chrome/", "CriOS/"), "Mobile/15E148", "Safari/604.1"]
+            return chromium + [chrome, *safari_tail]
         if browser_type == "edge":
             # Edge reports the Chromium it is built on, with the same major version
             edge = random.choice(self.edge_versions)
+            if ios:
+                return ios_webkit + [edge.replace("Edg/", "EdgiOS/"), "Mobile/15E148", "Safari/605.1.15"]
             major = edge.split("/")[1].split(".")[0]
-            return chromium + [f"Chrome/{major}.0.0.0", "Safari/537.36", edge]
+            if "Android" in platform:
+                edge = edge.replace("Edg/", "EdgA/")
+            return chromium + [f"Chrome/{major}.0.0.0", *safari_tail, edge]
         if browser_type == "safari":
             return [
                 self.rendering_engines["safari_webkit"],
@@ -422,7 +434,7 @@ class UserAgentGenerator():
 
         if browser_type == "firefox":
             return self._firefox_ua(platform)
-        return " ".join(["Mozilla/5.0", platform, *self.get_browser_tokens(browser_type)])
+        return " ".join(["Mozilla/5.0", platform, *self.get_browser_tokens(browser_type, platform)])
 
     def _firefox_ua(self, platform: str) -> str:
         """Firefox puts rv:<major>.0 in the platform and sends a major-only version."""
@@ -473,8 +485,8 @@ class UserAgentGenerator():
     def parse_user_agent(self, user_agent: str) -> Dict[str, str]:
         """Parse a user agent string to extract browser and version information"""
         browsers = {
-            "chrome": r"Chrome/(\d+)",
-            "edge": r"Edg/(\d+)",
+            "chrome": r"(?:Chrome|CriOS)/(\d+)",
+            "edge": r"(?:Edg|EdgA|EdgiOS)/(\d+)",
             "safari": r"Version/(\d+)",
             "firefox": r"(?:Firefox|FxiOS)/(\d+)",
         }
@@ -490,6 +502,9 @@ class UserAgentGenerator():
     def generate_client_hints(self, user_agent: str) -> str:
         """Generate Sec-CH-UA header value based on user agent string"""
         browsers = self.parse_user_agent(user_agent)
+        if "like Mac OS X" in user_agent and "safari" not in browsers:
+            # Chrome, Edge and Firefox on iOS are WebKit and send no Sec-CH-UA
+            return ""
 
         # Client hints components
         hints = []

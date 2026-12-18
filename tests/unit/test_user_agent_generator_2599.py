@@ -104,7 +104,11 @@ def test_no_browser_type_builds_one_real_browser(gen, os_type, num_browsers):
             assert ua.count(t) <= 1, ua
         if os_type not in ("macos", "ios"):
             assert "Version/" not in ua and "605.1.15" not in ua, ua
-        if "Edg/" in ua:
-            assert ua.split("Edg/")[1].split(".")[0] == ua.split("Chrome/")[1].split(".")[0], ua
+        if os_type == "ios":
+            assert "AppleWebKit/537.36" not in ua, ua
+        if os_type == "android" and "Chrome/" in ua:
+            assert "Mobile Safari/537.36" in ua, ua
+        if re.search(r"Edg/|EdgA/", ua):
+            assert re.search(r"Edg\w*/(\d+)", ua).group(1) == ua.split("Chrome/")[1].split(".")[0], ua
         if "Firefox/" in ua and "FxiOS" not in ua:
             assert "rv:" in ua and "AppleWebKit" not in ua, ua
