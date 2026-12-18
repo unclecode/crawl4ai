@@ -61,10 +61,11 @@ class AsyncDatabaseManager:
                     if not result:
                         raise Exception("crawled_data table was not created")
 
+            await self.update_db_schema()
+
             # If version changed or fresh install, run updates
             if needs_update:
                 self.logger.info("New version detected, running updates", tag="INIT")
-                await self.update_db_schema()
                 from .migrations import (
                     run_migration,
                 )  # Import here to avoid circular imports
@@ -153,6 +154,9 @@ class AsyncDatabaseManager:
                                 "screenshot",
                                 "response_headers",
                                 "downloaded_files",
+                                "status_code",
+                                "redirected_status_code",
+                                "redirected_url",
                             }
                             missing_columns = expected_columns - set(column_names)
                             if missing_columns:
@@ -251,6 +255,8 @@ class AsyncDatabaseManager:
     async def update_db_schema(self):
         """Update database schema if needed"""
         async with aiosqlite.connect(self.db_path, timeout=30.0) as db:
+            # Serialize the column check and updates across concurrent startup.
+            await db.execute("BEGIN IMMEDIATE")
             cursor = await db.execute("PRAGMA table_info(crawled_data)")
             columns = await cursor.fetchall()
             column_names = [column[1] for column in columns]
@@ -268,6 +274,9 @@ class AsyncDatabaseManager:
                 "last_modified",
                 "head_fingerprint",
                 "cached_at",
+                "status_code",
+                "redirected_status_code",
+                "redirected_url",
             ]
 
             for column in new_columns:
@@ -286,6 +295,10 @@ class AsyncDatabaseManager:
             await db.execute(
                 f"ALTER TABLE crawled_data ADD COLUMN {new_column} REAL DEFAULT 0"
             )
+        elif new_column in ("status_code", "redirected_status_code"):
+            await db.execute(f"ALTER TABLE crawled_data ADD COLUMN {new_column} INTEGER")
+        elif new_column == "redirected_url":
+            await db.execute("ALTER TABLE crawled_data ADD COLUMN redirected_url TEXT")
         else:
             await db.execute(
                 f'ALTER TABLE crawled_data ADD COLUMN {new_column} TEXT DEFAULT ""'
@@ -534,9 +547,10 @@ class AsyncDatabaseManager:
                     url, html, cleaned_html, markdown,
                     extracted_content, success, media, links, metadata,
                     screenshot, response_headers, downloaded_files,
+                    status_code, redirected_status_code, redirected_url,
                     etag, last_modified, head_fingerprint, cached_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(url) DO UPDATE SET
                     html = excluded.html,
                     cleaned_html = excluded.cleaned_html,
@@ -549,6 +563,9 @@ class AsyncDatabaseManager:
                     screenshot = excluded.screenshot,
                     response_headers = excluded.response_headers,
                     downloaded_files = excluded.downloaded_files,
+                    status_code = excluded.status_code,
+                    redirected_status_code = excluded.redirected_status_code,
+                    redirected_url = excluded.redirected_url,
                     etag = excluded.etag,
                     last_modified = excluded.last_modified,
                     head_fingerprint = excluded.head_fingerprint,
@@ -567,6 +584,9 @@ class AsyncDatabaseManager:
                     content_hashes["screenshot"],
                     json.dumps(result.response_headers or {}),
                     json.dumps(result.downloaded_files or []),
+                    result.status_code,
+                    result.redirected_status_code,
+                    result.redirected_url,
                     etag,
                     last_modified,
                     head_fingerprint,
