@@ -3,10 +3,10 @@ import re
 import time
 import warnings
 from bs4 import BeautifulSoup, Tag
-from typing import List, Tuple, Dict, Optional
+from typing import List, Tuple, Dict, Optional, Union
 from rank_bm25 import BM25Okapi
 from collections import deque
-from bs4 import NavigableString, Comment
+from bs4 import NavigableString, Comment, PageElement
 
 from .utils import (
     clean_tokens,
@@ -57,6 +57,30 @@ def _clean_bm25_tokens(tokens: list[tuple[str, bool]]) -> list[str]:
     """Apply ordinary stop-word filtering without dropping short CJK bigrams."""
     ordinary = set(clean_tokens([token for token, is_cjk in tokens if not is_cjk]))
     return [token for token, is_cjk in tokens if is_cjk or token in ordinary]
+
+
+def _scored_content(nodes: List[NavigableString]) -> Union[Tag, List[PageElement]]:
+    """The element holding exactly these text nodes, or, when no single element
+    does, the run of sibling nodes they span (#2646)."""
+    first, last = nodes[0], nodes[-1]
+    last_line = {id(n) for n in (last, *last.parents)}
+    start = first
+    for parent in first.parents:
+        if id(parent) in last_line:
+            break
+        start = parent
+    end = last
+    while end.parent is not parent:
+        end = end.parent
+
+    kids = [c for c in parent.children if not (isinstance(c, NavigableString) and not c.strip())]
+    if kids and kids[0] is start and kids[-1] is end:
+        return parent
+
+    run = [start]
+    while run[-1] is not end:
+        run.append(run[-1].next_sibling)
+    return run
 
 
 class RelevantContentFilter(ABC):
@@ -198,7 +222,8 @@ class RelevantContentFilter(ABC):
             body: BeautifulSoup Tag object representing the body element
 
         Returns:
-            List of (text, tag_name) tuples
+            List of (index, text, tag_type, content) tuples, where content is the
+            element holding the text, or the sibling nodes it spans
         """
         # Tags to ignore - inline elements that shouldn't break text flow
         INLINE_TAGS = {
@@ -241,6 +266,7 @@ class RelevantContentFilter(ABC):
 
         chunks = []
         current_text = []
+        current_nodes = []
         chunk_index = 0
 
         def should_break_chunk(tag: Tag) -> bool:
@@ -258,19 +284,23 @@ class RelevantContentFilter(ABC):
             if visited:
                 # End of block element - flush accumulated text
                 if current_text and should_break_chunk(element):
-                    text = " ".join("".join(current_text).split())
+                    # Space-joined, so words on either side of a tag stay apart
+                    text = " ".join(" ".join(current_text).split())
                     if text:
                         tag_type = (
                             "header" if element.name in HEADER_TAGS else "content"
                         )
-                        chunks.append((chunk_index, text, tag_type, element))
+                        # The scored text, not just the element that closed it
+                        chunks.append((chunk_index, text, tag_type, _scored_content(current_nodes)))
                         chunk_index += 1
                     current_text = []
+                    current_nodes = []
                 continue
 
             if isinstance(element, NavigableString):
                 if str(element).strip():
                     current_text.append(str(element).strip())
+                    current_nodes.append(element)
                 continue
 
             # Pre-allocate children to avoid multiple list operations
@@ -288,9 +318,9 @@ class RelevantContentFilter(ABC):
 
         # Handle any remaining text
         if current_text:
-            text = " ".join("".join(current_text).split())
+            text = " ".join(" ".join(current_text).split())
             if text:
-                chunks.append((chunk_index, text, "content", body))
+                chunks.append((chunk_index, text, "content", _scored_content(current_nodes)))
 
         if min_word_threshold:
             chunks = [
@@ -543,7 +573,8 @@ class BM25ContentFilter(RelevantContentFilter):
         # Adjust scores with tag weights
         adjusted_candidates = []
         for score, (index, chunk, tag_type, tag) in zip(scores, candidates):
-            tag_weight = self.priority_tags.get(tag.name, 1.0)
+            element = tag if isinstance(tag, Tag) else tag[0].parent
+            tag_weight = self.priority_tags.get(element.name, 1.0)
             adjusted_score = score * tag_weight
             adjusted_candidates.append((adjusted_score, index, chunk, tag))
 
@@ -568,7 +599,11 @@ class BM25ContentFilter(RelevantContentFilter):
                 seen_texts.add(chunk)
                 unique_candidates.append((index, chunk, tag))
 
-        return [self.clean_element(tag) for _, _, tag in unique_candidates]
+        return [
+            self.clean_element(tag) if isinstance(tag, Tag)
+            else "".join(self.clean_element(n) if isinstance(n, Tag) else n.strip() for n in tag)
+            for _, _, tag in unique_candidates
+        ]
 
 
 class PruningContentFilter(RelevantContentFilter):
