@@ -1071,6 +1071,9 @@ class CustomHTML2Text(HTML2Text):
     def __init__(self, *args, handle_code_in_pre=False, **kwargs):
         super().__init__(*args, **kwargs)
         self.inside_pre = False
+        self._pre_chunks: List[str] = []
+        self._pre_output: Optional[OutCallback] = None
+        self._pre_opening = -1
         self.inside_code = False
         self.inside_link = False
         self.preserve_tags = set()  # Set of tags to preserve
@@ -1102,6 +1105,50 @@ class CustomHTML2Text(HTML2Text):
                 self.handle_code_in_pre = value
             else:
                 setattr(self, key, value)
+
+    def _collect_pre_output(self, text: str) -> None:
+        self._pre_chunks.append(text)
+        if text and self._pre_output == self.outtextf:
+            self.lastWasNL = text.endswith("\n")
+
+    def _start_pre(self, language: str) -> None:
+        self.inside_pre = True
+        self._pre_output = self.out
+        self.out = self._collect_pre_output
+        self.o(f"\n```{language}\n")
+        self._pre_opening = len(self._pre_chunks) - 1
+
+    def _finish_pre(self) -> None:
+        self.inside_pre = False
+        closing_start = len(self._pre_chunks)
+        self.o("\n```\n")
+
+        output = self._pre_output
+        assert output is not None
+        self.out = output
+        self._pre_output = None
+        chunks, self._pre_chunks = self._pre_chunks, []
+
+        if self._pre_opening >= 0 and len(chunks) > closing_start:
+            content = "".join(chunks[self._pre_opening + 1 : closing_start])
+            longest_run = max(
+                (len(match.group()) for match in re.finditer(r"`{3,}", content)),
+                default=2,
+            )
+            if longest_run >= 3:
+                fence = "`" * (longest_run + 1)
+                chunks[self._pre_opening] = chunks[self._pre_opening].replace(
+                    "```", fence, 1
+                )
+                chunks[-1] = chunks[-1].replace("```", fence, 1)
+
+        for chunk in chunks:
+            output(chunk)
+
+    def close(self) -> None:
+        super().close()
+        if self.inside_pre:
+            self._finish_pre()
 
     def handle_tag(self, tag, attrs, start):
         # Let the parent class handle <base> (it updates the base URL for
@@ -1146,13 +1193,10 @@ class CustomHTML2Text(HTML2Text):
 
         # Handle pre tags
         if tag == "pre":
-            if start:
-                lang = attrs.get("data-language", "")
-                self.o(f"\n```{lang}\n")  # Markdown code block start
-                self.inside_pre = True
-            else:
-                self.o("\n```\n")  # Markdown code block end
-                self.inside_pre = False
+            if start and not self.inside_pre:
+                self._start_pre(attrs.get("data-language", ""))
+            elif not start and self.inside_pre:
+                self._finish_pre()
         elif tag == "code":
             if self.inside_pre and not self.handle_code_in_pre:
                 # Ignore code tags inside pre blocks if handle_code_in_pre is False
