@@ -940,7 +940,14 @@ class ProxyConfig:
         if len(parts) == 2:
             ip, port = parts
             return ProxyConfig(server=f"http://{ip}:{port}")
-        raise ValueError(f"Invalid proxy string format: {proxy_str}")
+        # The rejected string is not echoed: it may hold a username and password
+        # (e.g. a password with ":" in 'ip:port:username:password'), and this
+        # message reaches logs, tracebacks and from_env()'s print.
+        raise ValueError(
+            "Invalid proxy string format (value not shown, it may contain "
+            "credentials); expected 'scheme://[user[:password]@]host:port', "
+            "'ip:port' or 'ip:port:username:password'"
+        )
     
     @staticmethod
     def from_dict(proxy_dict: Dict) -> "ProxyConfig":
