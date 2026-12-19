@@ -10,6 +10,7 @@ from typing import Dict, List, Optional, Any, Union, Tuple
 from lxml import etree
 import re
 import json
+import copy
 from .types import LLMConfig, create_llm_config
 from .utils import perform_completion_with_backoff, sanitize_html
 from .config import DEFAULT_PROVIDER
@@ -17,6 +18,23 @@ import os
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import time
 import tiktoken
+
+
+# A browser shows these on their own line; text_content() runs them together.
+_BREAK_TAGS = ("br", "div", "li", "p")
+_BREAK = "\ue000"
+
+
+def _cell_text(cell: etree.Element) -> str:
+    """Text of a table cell, with a space where the HTML breaks a line."""
+    if next(cell.iterdescendants(*_BREAK_TAGS), None) is None:
+        return cell.text_content().strip()
+    cell = copy.deepcopy(cell)  # the tree is shared, don't edit it
+    for el in cell.iterdescendants(*_BREAK_TAGS):
+        if el.tag != "br":
+            el.text = _BREAK + (el.text or "")
+        el.tail = _BREAK + (el.tail or "")
+    return re.sub(rf"\s*{_BREAK}[\s{_BREAK}]*", " ", cell.text_content()).strip()
 
 
 class TableExtractionStrategy(ABC):
@@ -242,7 +260,7 @@ class DefaultTableExtraction(TableExtractionStrategy):
             for cell in tr.xpath("./th|./td"):
                 while c < len(grid[r]) and grid[r][c] is not None:
                     c += 1  # slot already taken by a rowspan from above
-                text = cell.text_content().strip()
+                text = _cell_text(cell)
                 # Both spans are clamped, so one crafted cell cannot make the
                 # work explode: scraped HTML is untrusted, and rowspan*colspan
                 # is a product. COLSPAN_LIMIT is the HTML Standard's cap, which
@@ -284,7 +302,7 @@ class DefaultTableExtraction(TableExtractionStrategy):
         if thead_rows:
             header_cells = thead_rows[0].xpath(".//th")
             for cell in header_cells:
-                text = cell.text_content().strip()
+                text = _cell_text(cell)
                 colspan = int(cell.get("colspan", 1))
                 headers.extend([text] * colspan)
         else:
@@ -293,7 +311,7 @@ class DefaultTableExtraction(TableExtractionStrategy):
             if first_row:
                 implicit_header_row = first_row[0]
                 for cell in implicit_header_row.xpath(".//th|.//td"):
-                    text = cell.text_content().strip()
+                    text = _cell_text(cell)
                     colspan = int(cell.get("colspan", 1))
                     headers.extend([text] * colspan)
         
