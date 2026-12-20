@@ -1,3 +1,4 @@
+import html
 import inspect
 import re
 import time
@@ -407,7 +408,7 @@ class RelevantContentFilter(ABC):
         def render_tag(elem):
             if not isinstance(elem, Tag):
                 if isinstance(elem, str):
-                    builder.append(elem.strip())
+                    builder.append(html.escape(elem, quote=False))
                 return
 
             if elem.name in unwanted_tags:
@@ -419,7 +420,9 @@ class RelevantContentFilter(ABC):
             # Add cleaned attributes
             attrs = {k: v for k, v in elem.attrs.items() if k not in unwanted_attrs}
             for key, value in attrs.items():
-                builder.append(f' {key}="{value}"')
+                if isinstance(value, list):
+                    value = " ".join(value)
+                builder.append(f' {key}="{html.escape(str(value))}"')
 
             builder.append(">")
 
