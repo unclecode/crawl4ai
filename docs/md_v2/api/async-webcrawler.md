@@ -45,7 +45,17 @@ class AsyncWebCrawler:
             **kwargs: 
                 Additional legacy or debugging parameters.
         """
-    )
+```
+
+### Using a custom crawler strategy
+
+Pass `crawler_strategy` to change how the crawler obtains HTML while keeping
+Markdown generation and CSS extraction in Crawl4AI. For example, the
+[third-party Context.dev strategy](https://github.com/The-Web-Intelligence-Lab/crawl4ai-context-dev/blob/v0.1.3/examples/arun_example.py)
+sends the URL to a remote rendering service. It does not launch a local browser,
+so options such as `js_code` are unavailable. Check `result.success` before
+counting extracted records. A failed download and a successful page with no
+matching elements can both leave you with no records.
 
 ### Typical Initialization
 
@@ -161,8 +171,6 @@ The `arun_many()` method now uses an intelligent dispatcher that:
 ### 4.2 Example Usage
 
 Check page [Multi-url Crawling](../advanced/multi-url-crawling.md) for a detailed example of how to use `arun_many()`.
-
-```python
 
 ### 4.3 Key Features
 
