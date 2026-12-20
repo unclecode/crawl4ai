@@ -74,6 +74,11 @@ security:
 crawler:
   base_config:
     simulate_user: true
+  # Seconds /md waits on the page when it gets a challenge that a real browser
+  # gets past on its own (Cloudflare JS challenge), before giving up on it.
+  # Only spent when such a challenge is seen. 0 disables. /crawl requests set
+  # it per request with crawler_config.wait_for_challenge.
+  challenge_wait_sec: 15
   memory_threshold_percent: 95.0
   rate_limiter:
     enabled: true

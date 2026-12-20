@@ -398,7 +398,10 @@ async def handle_markdown_request(
             config=CrawlerRunConfig(
                 markdown_generator=md_generator,
                 scraping_strategy=LXMLWebScrapingStrategy(),
-                cache_mode=cache_mode
+                cache_mode=cache_mode,
+                # /md has no request config, so the server decides how long
+                # to wait on a challenge that solves itself (Cloudflare JS).
+                wait_for_challenge=_cfg["crawler"].get("challenge_wait_sec", 15) or None,
             )
         )
 
