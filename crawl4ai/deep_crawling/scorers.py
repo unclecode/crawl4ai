@@ -470,7 +470,9 @@ class DomainAuthorityScorer(URLScorer):
             Lowercase domain without port
         """
         try:
-            parsed = urlparse(url if "://" in url else f"//{url}")
+            if not re.match(r"(?:[a-zA-Z][a-zA-Z0-9+.-]*:)?//", url):
+                url = f"//{url}"
+            parsed = urlparse(url)
         except ValueError:
             return ""
         return parsed.hostname or ""

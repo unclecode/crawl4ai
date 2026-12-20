@@ -12,6 +12,10 @@ from crawl4ai.deep_crawling.scorers import DomainAuthorityScorer
         "https://example.com#section/docs",
         "https://user:password@example.com/path",
         "example.com/path",
+        "example.com/docs?u=https://other.test/a",
+        "example.com:8080/redirect/http://other.test",
+        "example.com#https://other.test",
+        "//example.com/docs",
     ],
 )
 def test_domain_authority_uses_hostname(url):
