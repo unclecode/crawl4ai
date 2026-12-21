@@ -33,7 +33,7 @@ All anti-bot retry options live on `CrawlerRunConfig`:
 | `proxy_config` | `ProxyConfig`, `list[ProxyConfig]`, or `None` | `None` | Single proxy or ordered list of proxies to try. Each retry round iterates through the full list. Use `"direct"` or `ProxyConfig.DIRECT` in a list to explicitly try without a proxy. |
 | `max_retries` | `int` | `0` | Number of retry rounds when blocking is detected. `0` = no retries. |
 | `fallback_fetch_function` | `async (str) -> str` | `None` | Async function called as last resort. Takes URL, returns raw HTML. |
-| `wait_for_challenge` | `float` or `None` | `None` | Seconds to wait on the page when it is a challenge that a real browser gets past on its own (Cloudflare JS challenge), before the page counts as blocked. Captchas are not waited for. The Docker server's `/md` uses `crawler.challenge_wait_sec` from `config.yml` (15). |
+| `wait_for_challenge` | `float` or `None` | `None` | Seconds to wait on the page when it is a challenge that a real browser gets past on its own (Cloudflare JS challenge), before the page counts as blocked. Captchas are not waited for. The Docker server's `/md`, `/crawl` and `/crawl/stream` use `crawler.challenge_wait_sec` from `config.yml` (15) unless the request sets the field. |
 
 ## Escalation Chain
 
