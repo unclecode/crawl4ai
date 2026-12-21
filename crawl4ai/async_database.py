@@ -131,6 +131,9 @@ class AsyncDatabaseManager:
                 if task_id not in self.connection_pool:
                     try:
                         conn = await aiosqlite.connect(self.db_path, timeout=30.0)
+                        # Own the connection before setup awaits so errors and
+                        # cancellation still reach the existing cleanup path.
+                        self.connection_pool[task_id] = conn
                         await conn.execute("PRAGMA journal_mode = WAL")
                         await conn.execute("PRAGMA busy_timeout = 5000")
 
@@ -160,7 +163,6 @@ class AsyncDatabaseManager:
                                     f"Database missing columns: {missing_columns}"
                                 )
 
-                        self.connection_pool[task_id] = conn
                     except Exception as e:
                         import sys
 
