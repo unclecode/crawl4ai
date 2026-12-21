@@ -91,19 +91,37 @@ if sys.version_info < (3, 14):
     def patched_parse(self, lines):
         return original_parse(self, (_escape_encoded_specials(line) for line in lines))
 
+    def _wildcard_match(pieces, filename, anchored):
+        # '*' between pieces matches any run. Taking the leftmost hit for each
+        # piece is enough, and stays linear: a regex of '.*' groups backtracks
+        # polynomially on a hostile rule, which robots.txt authors control.
+        first, *rest = pieces
+        if not filename.startswith(first):
+            return False
+        if not rest:
+            return not anchored or filename == first
+        pos = len(first)
+        *middle, last = rest
+        for piece in middle:
+            pos = filename.find(piece, pos)
+            if pos < 0:
+                return False
+            pos += len(piece)
+        if anchored:
+            return len(filename) - len(last) >= pos and filename.endswith(last)
+        return filename.find(last, pos) >= 0
+
     def patched_applies_to(self, filename):
         if "*" in self.path or "%2A" in self.path or self.path.endswith("%24"):
             pattern = self.path.replace("%2A", "*")
-            pattern = "^" + re.escape(pattern).replace("\\*", ".*")
-            if pattern.endswith("%24"):
-                pattern = pattern[:-3] + "$"
-            pattern = pattern.replace(_LITERAL_STAR, "%2A").replace(
-                _LITERAL_DOLLAR, "%24"
-            )
-            try:
-                return bool(re.match(pattern, filename))
-            except re.error:
-                return original_applies_to(self, filename)
+            anchored = pattern.endswith("%24")
+            if anchored:
+                pattern = pattern[:-3]
+            pieces = [
+                piece.replace(_LITERAL_STAR, "%2A").replace(_LITERAL_DOLLAR, "%24")
+                for piece in pattern.split("*")
+            ]
+            return _wildcard_match(pieces, filename, anchored)
         if _LITERAL_STAR in self.path or _LITERAL_DOLLAR in self.path:
             path = self.path.replace(_LITERAL_STAR, "%2A").replace(
                 _LITERAL_DOLLAR, "%24"
