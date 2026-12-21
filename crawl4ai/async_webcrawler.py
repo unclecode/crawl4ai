@@ -699,6 +699,10 @@ class AsyncWebCrawler:
                         cache_context.should_write()
                         and not bool(cached_result)
                         and crawl_result.success
+                        and (
+                            crawl_result.status_code is None
+                            or crawl_result.status_code < 500
+                        )
                         and crawl_result.markdown is not None
                         and not crawl_result._processing_failed
                     ):
