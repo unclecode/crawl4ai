@@ -208,13 +208,18 @@ class RoundRobinProxyStrategy(ProxyRotationStrategy):
         self._sessions: Dict[str, Tuple[ProxyConfig, float, Optional[int]]] = {}
         self._session_lock = asyncio.Lock()
 
-        if proxies:
+        if proxies is not None:
             self.add_proxies(proxies)
+
+    @property
+    def proxies(self) -> List[ProxyConfig]:
+        """Return a copy of configured proxies."""
+        return list(self._proxies)
 
     def add_proxies(self, proxies: List[ProxyConfig]):
         """Add new proxies to the rotation pool"""
         self._proxies.extend(proxies)
-        self._proxy_cycle = cycle(self._proxies)
+        self._proxy_cycle = cycle(self._proxies) if self._proxies else None
 
     async def get_next_proxy(self) -> Optional[ProxyConfig]:
         """Get next proxy in round-robin fashion"""
