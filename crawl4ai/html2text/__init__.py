@@ -654,6 +654,10 @@ class HTML2Text(html.parser.HTMLParser):
                 else:
                     list_style = tag
                 numbering_start = list_numbering_start(attrs)
+                if list_style == "ol" and numbering_start != 0:
+                    # In CommonMark an ordered list that does not start at 1
+                    # needs a blank line between it and the text before it.
+                    self.p_p = 2
                 self.list.append(ListElement(list_style, numbering_start))
             else:
                 if self.list:
@@ -674,16 +678,17 @@ class HTML2Text(html.parser.HTMLParser):
                 if self.google_doc:
                     self.o("  " * self.google_nest_count(tag_style))
                 else:
-                    # Indent two spaces per list, except use three spaces for an
-                    # unordered list inside an ordered list.
+                    # Indent each list by two spaces, plus the width of the
+                    # markers it is nested in ("* ", "1. ", "10. ").
                     # https://spec.commonmark.org/0.28/#motivation
-                    # TODO: line up <ol><li>s > 9 correctly.
-                    parent_list = None
-                    for list in self.list:
+                    if self.list:
+                        self.o("  ")
+                    for parent in self.list[:-1]:
                         self.o(
-                            "   " if parent_list == "ol" and list.name == "ul" else "  "
+                            " " * (len(str(parent.num)) + 2)
+                            if parent.name == "ol"
+                            else "  "
                         )
-                        parent_list = list.name
 
                 if li.name == "ul":
                     self.o(self.ul_item_mark + " ")
