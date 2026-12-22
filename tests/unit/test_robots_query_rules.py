@@ -10,7 +10,7 @@ import sys
 
 import pytest
 
-from crawl4ai.utils import RobotsParser, _preserve_bare_query
+from crawl4ai.utils import _STDLIB_ROBOTS_RFC9309, RobotsParser, _preserve_bare_query
 
 QUERY_RULES = "User-agent: *\nDisallow: /*?\n"
 
@@ -89,16 +89,28 @@ def test_ordinary_rules_still_apply(tmp_path):
     assert _can_fetch(rules, "/private/secret", tmp_path) is False
 
 
-def test_wildcard_patch_is_scoped_to_old_pythons():
+def test_wildcard_patch_is_scoped_to_old_parsers():
     """The patch must be installed exactly where it is needed, and nowhere else.
 
-    Python 3.14 supports wildcards natively and ranks rules by match length; the
-    patch returns a bool, which would flatten that ranking (see crawl4ai.utils).
+    The RFC 9309 parser (3.14, and 3.13 releases with the backport) supports
+    wildcards natively and ranks rules by match length; the patch returns a
+    bool, which would flatten that ranking (see crawl4ai.utils).
     """
     from urllib.robotparser import RuleLine
 
     is_patched = RuleLine.applies_to.__name__ == "patched_applies_to"
-    assert is_patched == (sys.version_info < (3, 14))
+    assert is_patched == (not _STDLIB_ROBOTS_RFC9309)
+
+
+def test_rfc9309_detection_matches_the_stdlib():
+    """The gate looks at the parser, not the version: 3.13 got the backport mid-series."""
+    import inspect
+    from urllib import robotparser
+
+    src = inspect.getsource(robotparser.Entry.allowance)
+    assert _STDLIB_ROBOTS_RFC9309 == ("best_match" in src)
+    if sys.version_info >= (3, 14):
+        assert _STDLIB_ROBOTS_RFC9309
 
 
 @pytest.mark.parametrize(
@@ -159,15 +171,15 @@ def test_percent_encoded_specials_stay_literal(rule, path, expected, tmp_path):
 
 
 @pytest.mark.skipif(
-    sys.version_info < (3, 14),
-    reason="longest-match Allow precedence only exists in the 3.14+ stdlib parser",
+    not _STDLIB_ROBOTS_RFC9309,
+    reason="longest-match Allow precedence only exists in the RFC 9309 stdlib parser",
 )
 @pytest.mark.parametrize(
     "path, expected",
     [("/public/a.html", True), ("/private/a.html", False), ("/public/a.txt", False)],
 )
 def test_allow_overrides_broad_disallow(path, expected, tmp_path):
-    """Regression: the old unconditional patch denied /public/a.html on 3.14."""
+    """Regression: the old unconditional patch denied /public/a.html on 3.14+."""
     rules = "User-agent: *\nDisallow: /\nAllow: /public/*.html\n"
     assert _can_fetch(rules, path, tmp_path) is expected
 
@@ -181,15 +193,15 @@ COMPETING_RULES = "User-agent: *\nAllow: /*?q=\nDisallow: /*?\n"
 
 
 @pytest.mark.skipif(
-    sys.version_info < (3, 14),
-    reason="longest-match Allow precedence only exists in the 3.14+ stdlib parser",
+    not _STDLIB_ROBOTS_RFC9309,
+    reason="longest-match Allow precedence only exists in the RFC 9309 stdlib parser",
 )
 @pytest.mark.parametrize(
     "path, expected",
     [("/search?q=1", True), ("/search?x=1", False), ("/search", True)],
 )
 def test_query_allow_outranks_bare_query_disallow(path, expected, tmp_path):
-    """Regression: _preserve_bare_query must not run on 3.14.
+    """Regression: _preserve_bare_query must not run on the RFC 9309 parser.
 
     '/*?*' matches longer than '/*?q=', so the rewrite would flip /search?q=1
     from allowed to denied.
@@ -198,13 +210,35 @@ def test_query_allow_outranks_bare_query_disallow(path, expected, tmp_path):
 
 
 @pytest.mark.skipif(
-    sys.version_info >= (3, 14),
-    reason="pre-3.14 parsers take the first matching rule, not the longest",
+    _STDLIB_ROBOTS_RFC9309,
+    reason="the old parser takes the first matching rule, not the longest",
 )
 @pytest.mark.parametrize(
     "path, expected",
     [("/search?q=1", True), ("/search?x=1", False), ("/search", True)],
 )
 def test_query_allow_still_wins_below_py314(path, expected, tmp_path):
-    """The same rules must give the same answers below 3.14, via the rewrite."""
+    """The same rules must give the same answers on the old parser, via the rewrite."""
     assert _can_fetch(COMPETING_RULES, path, tmp_path) is expected
+
+
+# Wildcard rules competing with plain-prefix rules. Regression for Python 3.13
+# releases that carry the RFC 9309 backport: the patch (gated on < 3.14) was
+# still installed there and scored every wildcard match as 1, so any plain
+# prefix rule beat it no matter which was longer.
+@pytest.mark.skipif(
+    not _STDLIB_ROBOTS_RFC9309,
+    reason="longest-match precedence only exists in the RFC 9309 stdlib parser",
+)
+@pytest.mark.parametrize(
+    "rules, path, expected",
+    [
+        ("Disallow: /shop/\nAllow: /shop/*.html", "/shop/item.html", True),
+        ("Disallow: /shop/\nAllow: /shop/*.html", "/shop/item.php", False),
+        ("Disallow: /private\nAllow: /private/*/public", "/private/x/public", True),
+        ("Disallow: /*.pdf$\nAllow: /docs/", "/docs/guide.pdf", False),
+        ("Disallow: /*.pdf$\nAllow: /docs/", "/docs/guide.html", True),
+    ],
+)
+def test_wildcard_rules_compete_by_length(rules, path, expected, tmp_path):
+    assert _can_fetch(f"User-agent: *\n{rules}\n", path, tmp_path) is expected
