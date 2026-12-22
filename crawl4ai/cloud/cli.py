@@ -29,6 +29,8 @@ console = Console()
 
 # Default cloud API URL
 DEFAULT_CLOUD_API_URL = "https://api.crawl4ai.com"
+# Where a CLI user gets a key: the sign-in page; ref=cli tells Crawl4AI Cloud the account came from this command.
+CLOUD_SIGNUP_URL = "https://crawl4ai.com/signin/?ref=cli"
 
 
 def get_global_config() -> dict:
@@ -76,7 +78,7 @@ def cloud_cmd():
     Use browser profiles for authenticated crawling in the cloud.
 
     Getting started:
-      1. Get an API key at https://api.crawl4ai.com/dashboard
+      1. Get an API key at https://crawl4ai.com/signin/?ref=cli
       2. Run: crwl cloud auth
       3. Create a local profile: crwl profiles
       4. Upload to cloud: crwl cloud profiles upload my_profile
@@ -97,10 +99,9 @@ def auth_cmd(api_key: str, api_url: str, logout: bool, status: bool):
     Your API key is saved locally in ~/.crawl4ai/global.yml
 
     To get an API key:
-      1. Go to https://api.crawl4ai.com/dashboard
+      1. Go to https://crawl4ai.com/signin/?ref=cli
       2. Sign in or create an account
-      3. Navigate to API Keys section
-      4. Create a new key and copy it
+      3. Open API keys in the console and copy a key
 
     Examples:
       crwl cloud auth                    # Interactive authentication
@@ -129,7 +130,7 @@ def auth_cmd(api_key: str, api_url: str, logout: bool, status: bool):
                 "[yellow]Not authenticated[/yellow]\n\n"
                 "Run [cyan]crwl cloud auth[/cyan] to authenticate.\n\n"
                 "Get your API key at:\n"
-                "[blue]https://api.crawl4ai.com/dashboard[/blue]",
+                f"[blue]{CLOUD_SIGNUP_URL}[/blue]",
                 title="Cloud Auth Status",
                 border_style="yellow"
             ))
@@ -149,10 +150,9 @@ def auth_cmd(api_key: str, api_url: str, logout: bool, status: bool):
         console.print(Panel(
             "[cyan]Crawl4AI Cloud Authentication[/cyan]\n\n"
             "To get your API key:\n"
-            "  1. Go to [blue]https://api.crawl4ai.com/dashboard[/blue]\n"
+            f"  1. Go to [blue]{CLOUD_SIGNUP_URL}[/blue]\n"
             "  2. Sign in or create an account\n"
-            "  3. Navigate to API Keys section\n"
-            "  4. Create a new key and paste it below",
+            "  3. Open API keys in the console, copy a key and paste it below",
             title="Setup",
             border_style="cyan"
         ))
