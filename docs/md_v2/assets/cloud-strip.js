@@ -1,6 +1,6 @@
-/* The Crawl4AI Cloud strip: click events and the anonymous id on its links.
-   Events go to the gate's beacon sink as one small POST per click (a click usually leaves the page, so
-   nothing is batched); DNT and GPC turn the events off, never the strip. */
+/* The Crawl4AI Cloud strip: impression and click events and the anonymous id on its links.
+   Events go to the gate's beacon sink as one small POST per event (a click usually leaves the page, so
+   nothing is batched); DNT and GPC turn off events and anonymous id storage, never the strip. */
 (function () {
   "use strict";
   /* the theme loads this file in <head>: wait for the markup when the page is still parsing */
@@ -10,9 +10,11 @@
     var html = document.documentElement, SINK = "https://gate.crawl4ai.com/v1/t";
 
     /* ---- the anonymous id (the same shape as the landing's beacon) and the event sender ---- */
-    var quiet = navigator.doNotTrack == "1" || navigator.doNotTrack == "yes" || window.globalPrivacyControl;
+    var quiet = navigator.doNotTrack == "1" || navigator.doNotTrack == "yes" || navigator.globalPrivacyControl === true || window.globalPrivacyControl === true;
     var anon = "";
-    try { anon = localStorage.getItem("c4a") || ""; if (!anon) { anon = Array.from(crypto.getRandomValues(new Uint8Array(8))).map(function (b) { return b.toString(16).padStart(2, "0"); }).join(""); localStorage.setItem("c4a", anon); } } catch (e) {}
+    if (!quiet) {
+      try { anon = localStorage.getItem("c4a") || ""; if (!anon) { anon = Array.from(crypto.getRandomValues(new Uint8Array(8))).map(function (b) { return b.toString(16).padStart(2, "0"); }).join(""); localStorage.setItem("c4a", anon); } } catch (e) {}
+    }
     function ev(name, props) {
       if (quiet) return;
       props = props || {}; props.pg = "docs"; props.path = location.pathname; props.ref = root.getAttribute("data-ref");
