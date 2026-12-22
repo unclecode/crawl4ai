@@ -47,3 +47,16 @@ def test_plain_paragraph_keeps_its_element():
     assert BM25ContentFilter(user_query="Archimedes lever").filter_content(html) == [
         "<h2>Archimedes and the lever</h2>"
     ]
+
+
+def test_excluded_match_does_not_hide_later_paragraph():
+    text = "Archimedes and the lever"
+    aside = f"<aside>{text}</aside>"
+    paragraph = f"<p>{text}</p>"
+    content_filter = BM25ContentFilter(
+        user_query="Archimedes", use_stemming=False, bm25_threshold=0.1
+    )
+
+    html = f"<body>{aside}{paragraph}{paragraph}{OTHER}</body>"
+    assert content_filter.filter_content(html) == [paragraph]
+    assert content_filter.filter_content(f"<body>{aside}{OTHER}</body>") == []

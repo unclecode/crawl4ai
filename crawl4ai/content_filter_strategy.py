@@ -591,19 +591,25 @@ class BM25ContentFilter(RelevantContentFilter):
         # Sort selected candidates by original document order
         selected_candidates.sort(key=lambda x: x[0])
 
-        # Deduplicate by chunk text, keeping first occurrence (lowest index)
+        # An excluded element can clean to nothing. Only the first nonempty
+        # rendering should count as a match for a given chunk.
         seen_texts = set()
-        unique_candidates = []
-        for index, chunk, tag in selected_candidates:
-            if chunk not in seen_texts:
+        results = []
+        for _, chunk, tag in selected_candidates:
+            if chunk in seen_texts:
+                continue
+            if isinstance(tag, Tag):
+                content = self.clean_element(tag)
+            else:
+                content = "".join(
+                    self.clean_element(n) if isinstance(n, Tag) else n.strip()
+                    for n in tag
+                )
+            if content:
                 seen_texts.add(chunk)
-                unique_candidates.append((index, chunk, tag))
+                results.append(content)
 
-        return [
-            self.clean_element(tag) if isinstance(tag, Tag)
-            else "".join(self.clean_element(n) if isinstance(n, Tag) else n.strip() for n in tag)
-            for _, _, tag in unique_candidates
-        ]
+        return results
 
 
 class PruningContentFilter(RelevantContentFilter):
