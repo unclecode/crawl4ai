@@ -695,10 +695,19 @@ class AsyncWebCrawler:
 
                     # Update cache if appropriate. A cached row is replayed as a
                     # success, so failed or incomplete processing stays out.
+                    # Judge the FINAL response: status_code is the first
+                    # response of a redirect chain (302 -> 500 has status_code
+                    # 302); the final status is in redirected_status_code.
+                    final_status = (
+                        crawl_result.redirected_status_code
+                        if crawl_result.redirected_status_code is not None
+                        else crawl_result.status_code
+                    )
                     if (
                         cache_context.should_write()
                         and not bool(cached_result)
                         and crawl_result.success
+                        and (final_status is None or final_status < 500)
                         and crawl_result.markdown is not None
                         and not crawl_result._processing_failed
                     ):
