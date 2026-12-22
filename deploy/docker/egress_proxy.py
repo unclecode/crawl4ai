@@ -29,7 +29,7 @@ import logging
 import os
 from urllib.parse import unquote, urlsplit
 
-from egress_broker import EgressBlocked, resolve_and_pin
+from egress_broker import DNS_POOL, EgressBlocked, resolve_and_pin
 
 logger = logging.getLogger("crawl4ai.egress")
 
@@ -178,7 +178,10 @@ class PinningProxy:
             await self._reply(client_writer, _BAD)
             return
         try:
-            pin = resolve_and_pin(f"https://{host}:{port_s}")
+            # getaddrinfo blocks: resolve in the egress DNS pool, not on the event loop (#2423).
+            pin = await asyncio.get_running_loop().run_in_executor(
+                DNS_POOL, resolve_and_pin, f"https://{host}:{port_s}"
+            )
         except EgressBlocked:
             await self._reply(client_writer, _BLOCKED)
             return
@@ -204,7 +207,10 @@ class PinningProxy:
             return
         port = sp.port or 80
         try:
-            pin = resolve_and_pin(f"http://{sp.hostname}:{port}")
+            # getaddrinfo blocks: resolve in the egress DNS pool, not on the event loop (#2423).
+            pin = await asyncio.get_running_loop().run_in_executor(
+                DNS_POOL, resolve_and_pin, f"http://{sp.hostname}:{port}"
+            )
         except EgressBlocked:
             await self._reply(client_writer, _BLOCKED)
             return
