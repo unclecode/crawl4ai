@@ -18,6 +18,7 @@ import time
 from enum import Enum
 from pathlib import Path
 from typing import List, Dict, Optional, Any, Set
+import psutil
 from rich.console import Console
 
 from .async_configs import BrowserConfig
@@ -1349,18 +1350,9 @@ class BrowserProfiler:
         if not pid:
             return False
             
-        try:
-            # Check if the process exists
-            if sys.platform == "win32":
-                process = subprocess.run(["tasklist", "/FI", f"PID eq {pid}"], 
-                                         capture_output=True, text=True)
-                return str(pid) in process.stdout
-            else:
-                # Unix-like systems
-                os.kill(pid, 0)  # This doesn't actually kill the process, just checks if it exists
-            return True
-        except (ProcessLookupError, PermissionError, OSError):
-            return False
+        # psutil works the same on every platform: no tasklist subprocess, so no
+        # console-codepage output to decode.
+        return psutil.pid_exists(pid)
             
     async def kill_builtin_browser(self) -> bool:
         """
