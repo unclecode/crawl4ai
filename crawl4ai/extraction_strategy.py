@@ -1192,7 +1192,13 @@ class JsonElementExtractionStrategy(ExtractionStrategy):
                         value = self._get_element_text(value)
                     if isinstance(value, str):
                         match = re.search(pattern, value)
-                        value = match.group(field.get("group", 1)) if match else None
+                        if match:
+                            # Default to the first capture group; a pattern
+                            # without groups yields the whole match.
+                            group = field.get("group", 1 if match.re.groups else 0)
+                            value = match.group(group)
+                        else:
+                            value = None
                     else:
                         value = None
             if value is None:
