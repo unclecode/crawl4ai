@@ -5,10 +5,7 @@ on:
     types: [opened]
   issue_comment:
     types: [created]
-  # pull_request_target, not pull_request: runs from forks get no secrets under
-  # pull_request, so fork PRs were never announced. This is safe here because
-  # the job never checks out or runs the PR's code; it only reads the title.
-  pull_request_target:
+  pull_request:
     types: [opened]
   discussion:
     types: [created]
@@ -29,11 +26,12 @@ jobs:
           MESSAGE: |
             ${{ github.event_name == 'issues' && format('📣 New issue created: **{0}** by {1} - {2}', github.event.issue.title, github.event.issue.user.login, github.event.issue.html_url) || 
             github.event_name == 'issue_comment' && format('💬 New comment on issue **{0}** by {1} - {2}', github.event.issue.title, github.event.comment.user.login, github.event.comment.html_url) ||
-            github.event_name == 'pull_request_target' && format('🔄 New PR opened: **{0}** by {1} - {2}', github.event.pull_request.title, github.event.pull_request.user.login, github.event.pull_request.html_url) ||
+            github.event_name == 'pull_request' && format('🔄 New PR opened: **{0}** by {1} - {2}', github.event.pull_request.title, github.event.pull_request.user.login, github.event.pull_request.html_url) ||
             github.event_name == 'watch' && format('⭐ {0} starred Crawl4AI 🥳! Check out their profile: {1}', github.event.sender.login, github.event.sender.html_url) ||
             format('💬 New discussion started: **{0}** by {1} - {2}', github.event.discussion.title, github.event.discussion.user.login, github.event.discussion.html_url) }}
         run: |
-          # Skip instead of failing if the webhook secret is not available.
+          # Secrets are not passed to pull_request runs from forks, so the
+          # webhook is empty there. Skip instead of failing the PR's checks.
           if [ -z "$DISCORD_WEBHOOK" ]; then
             echo "No Discord webhook available for this run; skipping."
             exit 0
