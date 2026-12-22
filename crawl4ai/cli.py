@@ -112,7 +112,14 @@ def parse_key_values(ctx, param, value) -> Dict[str, Any]:
     if not value:
         return {}
     result = {}
-    pairs = value.split(',')
+    pairs = []
+    for part in value.split(','):
+        start = pairs[-1].partition('=')[2][:1] if pairs else ''
+        # Commas inside [...] and {...} belong to the value, not the next pair
+        if start in ('[', '{') and pairs[-1].count(start) > pairs[-1].count(']' if start == '[' else '}'):
+            pairs[-1] += ',' + part
+        else:
+            pairs.append(part)
     for pair in pairs:
         try:
             k, v = pair.split('=', 1)
