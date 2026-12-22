@@ -1066,9 +1066,20 @@ def crawl_cmd(url: str, browser_config: str, crawler_config: str, filter_config:
             
     try:
         # Load base configurations
-        browser_cfg = BrowserConfig.load(load_config_file(browser_config))
+        browser_data = load_config_file(browser_config)
+        browser_cfg = BrowserConfig.load(browser_data)
         crawler_cfg = CrawlerRunConfig.load(load_config_file(crawler_config))
         
+        # Global settings apply where neither -B nor -b sets the value
+        settings = get_global_config()
+        defaults = {}
+        if "BROWSER_HEADLESS" in settings:
+            defaults["headless"] = settings["BROWSER_HEADLESS"]
+        if settings.get("USER_AGENT_MODE") == "random":
+            defaults["user_agent_mode"] = "random"
+        in_file = (browser_data or {}).get("params", browser_data or {})
+        browser = {**{k: v for k, v in defaults.items() if k not in in_file}, **(browser or {})}
+
         # Override with CLI params
         if browser:
             browser_cfg = browser_cfg.clone(**browser)
