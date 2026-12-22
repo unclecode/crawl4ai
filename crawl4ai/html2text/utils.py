@@ -196,6 +196,19 @@ def skipwrap(
     )
 
 
+_DESTINATION_WHITESPACE = str.maketrans(
+    {" ": "%20", "\t": "%09", "\r": "%0D", "\n": "%0A"}
+)
+
+
+def escape_destination_whitespace(url: str) -> str:
+    """
+    Percent-encodes whitespace in a link destination. A bare destination ends
+    at the first space, so an unencoded space breaks the link or image.
+    """
+    return url.translate(_DESTINATION_WHITESPACE)
+
+
 def escape_md(text: str) -> str:
     """
     Escapes markdown-sensitive characters within other markdown

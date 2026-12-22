@@ -14,6 +14,7 @@ from .elements import AnchorElement, ListElement
 from .utils import (
     dumb_css_parser,
     element_style,
+    escape_destination_whitespace,
     escape_md,
     escape_md_section,
     google_fixed_width_font,
@@ -514,7 +515,7 @@ class HTML2Text(html.parser.HTMLParser):
             self.quote = not self.quote
 
         def link_url(self: HTML2Text, link: str, title: str = "") -> None:
-            url = urlparse.urljoin(self.baseurl, link)
+            url = escape_destination_whitespace(urlparse.urljoin(self.baseurl, link))
             title = ' "{}"'.format(title) if title.strip() else ""
             self.o("]({url}{title})".format(url=escape_md(url), title=title))
 
@@ -614,7 +615,7 @@ class HTML2Text(html.parser.HTMLParser):
                     if self.inline_links:
                         href = attrs.get("href") or ""
                         self.o(
-                            "(" + escape_md(urlparse.urljoin(self.baseurl, href)) + ")"
+                            "(" + escape_md(escape_destination_whitespace(urlparse.urljoin(self.baseurl, href))) + ")"
                         )
                     else:
                         i = self.previousIndex(attrs)
@@ -897,7 +898,9 @@ class HTML2Text(html.parser.HTMLParser):
                             "   ["
                             + str(link.count)
                             + "]: "
-                            + urlparse.urljoin(self.baseurl, link.attrs["href"])
+                            + escape_destination_whitespace(
+                                urlparse.urljoin(self.baseurl, link.attrs["href"])
+                            )
                         )
                         if "title" in link.attrs and link.attrs["title"] is not None:
                             # Keep decoded titles inside a single reference definition.
