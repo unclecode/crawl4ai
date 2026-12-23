@@ -654,7 +654,7 @@ class AsyncDatabaseManager:
                 os.path.dirname(file_path), f".content-{uuid.uuid4().hex}"
             )
             try:
-                async with aiofiles.open(temporary_path, "w", encoding="utf-8") as f:
+                async with aiofiles.open(temporary_path, "x", encoding="utf-8") as f:
                     await f.write(content)
                 os.replace(temporary_path, file_path)
             finally:

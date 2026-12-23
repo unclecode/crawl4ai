@@ -41,7 +41,7 @@ class PausedWrite:
     @asynccontextmanager
     async def open(self, path, mode="r", *args, **kwargs):
         async with self.original_open(path, mode, *args, **kwargs) as handle:
-            if mode != "w" or self.used:
+            if mode != "x" or self.used:
                 yield handle
                 return
             self.used = True
@@ -113,7 +113,7 @@ async def test_failed_write_can_be_retried(manager, monkeypatch):
     @asynccontextmanager
     async def fail_write(path, mode="r", *args, **kwargs):
         async with original_open(path, mode, *args, **kwargs) as handle:
-            if mode != "w":
+            if mode != "x":
                 yield handle
                 return
 
@@ -133,6 +133,7 @@ async def test_failed_write_can_be_retried(manager, monkeypatch):
     assert not list(Path(manager.content_paths["html"]).glob(".content-*"))
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file modes")
 @pytest.mark.asyncio
 async def test_content_file_keeps_the_usual_permissions(manager):
     # mkstemp would create 0600 files; cache files follow the umask like before.
