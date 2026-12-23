@@ -29,6 +29,11 @@ from .utils import (
 
 __version__ = (2024, 2, 26)
 
+# Tags that only style or link the text of a code block.
+_PRE_TEXT_TAGS = frozenset(
+    ("a", "em", "i", "u", "strong", "b", "del", "strike", "s", "q")
+)
+
 _VOID_TAGS = frozenset(
     "area base br col embed hr img input link meta param source track wbr".split()
 )
@@ -1207,6 +1212,13 @@ class CustomHTML2Text(HTML2Text):
             # If inside a link, let the parent class handle the content
             if self.inside_link:
                 super().handle_tag(tag, attrs, start) 
+        elif self.inside_pre and (
+            tag in _PRE_TEXT_TAGS
+            or (tag in ("kbd", "tt") and not self.handle_code_in_pre)
+        ):
+            # A code block shows Markdown marks as text, so they would change
+            # the code: <em>name</em> would become _name_.
+            return
         else:
             super().handle_tag(tag, attrs, start)
 
