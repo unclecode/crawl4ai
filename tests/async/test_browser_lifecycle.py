@@ -27,22 +27,26 @@ from crawl4ai import AsyncWebCrawler, BrowserConfig, CrawlerRunConfig, CacheMode
 # Local test server
 # ---------------------------------------------------------------------------
 
+# Pages need 50+ visible characters, or the anti-bot check reads them as
+# blocked ("minimal_text on small page") and r.success is False.
+FILLER = "<p>Filler text so this test page is not flagged as a blocked page.</p>"
+
 PAGES = {}
 for i in range(100):
     PAGES[f"/page{i}"] = (
         f"<!DOCTYPE html><html><head><title>Page {i}</title></head>"
         f"<body><h1>Page {i}</h1><p>Content for page {i}.</p>"
-        f"<a href='/page{(i+1)%100}'>next</a></body></html>"
+        f"<a href='/page{(i+1)%100}'>next</a>{FILLER}</body></html>"
     ).encode()
 
 # Login/dashboard for session tests
 PAGES["/login"] = (
     b"<!DOCTYPE html><html><head><title>Login</title></head>"
-    b"<body><h1>Login</h1><p>Logged in.</p></body></html>"
+    b"<body><h1>Login</h1><p>Logged in.</p>" + FILLER.encode() + b"</body></html>"
 )
 PAGES["/dashboard"] = (
     b"<!DOCTYPE html><html><head><title>Dashboard</title></head>"
-    b"<body><h1>Dashboard</h1><p>Dashboard content.</p></body></html>"
+    b"<body><h1>Dashboard</h1><p>Dashboard content.</p>" + FILLER.encode() + b"</body></html>"
 )
 
 

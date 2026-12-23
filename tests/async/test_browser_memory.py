@@ -28,6 +28,10 @@ from crawl4ai import AsyncWebCrawler, BrowserConfig, CrawlerRunConfig, CacheMode
 # Local test server — avoids network flakiness
 # ---------------------------------------------------------------------------
 
+# Pages need 50+ visible characters, or the anti-bot check reads them as
+# blocked ("minimal_text on small page") and r.success is False.
+FILLER = "<p>Filler text so this test page is not flagged as a blocked page.</p>"
+
 PAGES_HTML = {}
 for i in range(200):
     PAGES_HTML[f"/page{i}"] = f"""<!DOCTYPE html>
@@ -60,7 +64,7 @@ class MemTestHandler(SimpleHTTPRequestHandler):
             self.wfile.write(b"""<!DOCTYPE html>
 <html><head><title>Login</title></head>
 <body><h1>Login Page</h1><p>You are now logged in.</p>
-<a href="/dashboard">Go to dashboard</a></body></html>""")
+<a href="/dashboard">Go to dashboard</a>""" + FILLER.encode() + b"</body></html>")
             return
 
         if self.path == "/dashboard":
@@ -74,7 +78,7 @@ class MemTestHandler(SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(
                 f"<!DOCTYPE html><html><head><title>Dashboard</title></head>"
-                f"<body>{body}</body></html>".encode()
+                f"<body>{body}{FILLER}</body></html>".encode()
             )
             return
 
@@ -84,7 +88,7 @@ class MemTestHandler(SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(b"""<!DOCTYPE html>
 <html><head><title>Step 1</title></head>
-<body><h1>Step 1</h1><p>First step complete</p></body></html>""")
+<body><h1>Step 1</h1><p>First step complete</p>""" + FILLER.encode() + b"</body></html>")
             return
 
         if self.path == "/step2":
@@ -93,7 +97,7 @@ class MemTestHandler(SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(b"""<!DOCTYPE html>
 <html><head><title>Step 2</title></head>
-<body><h1>Step 2</h1><p>Second step complete</p></body></html>""")
+<body><h1>Step 2</h1><p>Second step complete</p>""" + FILLER.encode() + b"</body></html>")
             return
 
         if self.path == "/step3":
@@ -102,7 +106,7 @@ class MemTestHandler(SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(b"""<!DOCTYPE html>
 <html><head><title>Step 3</title></head>
-<body><h1>Step 3</h1><p>Third step complete</p></body></html>""")
+<body><h1>Step 3</h1><p>Third step complete</p>""" + FILLER.encode() + b"</body></html>")
             return
 
         html = PAGES_HTML.get(self.path)
