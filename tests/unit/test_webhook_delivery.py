@@ -3,6 +3,7 @@ import logging
 import socket
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -155,6 +156,43 @@ async def test_303_see_other_switches_followup_request_to_get_without_body(monke
         assert received[1][1] == ""
     finally:
         server.close()
+
+
+@pytest.mark.asyncio
+async def test_cross_origin_redirect_drops_custom_credentials(monkeypatch):
+    target_server, target_port, target_received = await _step_server(
+        [b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"]
+    )
+    redirect_server, redirect_port, _ = await _step_server(
+        [
+            (
+                "HTTP/1.1 307 Temporary Redirect\r\n"
+                f"Location: http://other.example:{target_port}/collect\r\n"
+                "Content-Length: 0\r\n\r\n"
+            ).encode()
+        ]
+    )
+
+    def fake_resolve(url):
+        parts = urlsplit(url)
+        return PinnedTarget(parts.scheme, parts.hostname, parts.port, "127.0.0.1")
+
+    monkeypatch.setattr(egress_broker, "resolve_and_pin", fake_resolve)
+    service = _service(headers={"X-Service-Key": "server-wide-key"})
+    try:
+        ok = await service.send_webhook(
+            f"http://hooks.example:{redirect_port}/v1/ingest",
+            {"job": "1"},
+            headers={"X-Webhook-Secret": "my-secret-token"},
+        )
+        assert ok is True
+        assert len(target_received) == 1
+        assert target_received[0][0].startswith("POST /collect HTTP/1.1")
+        assert "X-Webhook-Secret" not in target_received[0][0]
+        assert "X-Service-Key" not in target_received[0][0]
+    finally:
+        redirect_server.close()
+        target_server.close()
 
 
 @pytest.mark.asyncio
