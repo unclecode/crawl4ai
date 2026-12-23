@@ -1,5 +1,6 @@
 import html.entities
 from typing import Dict, List, Optional
+from urllib.parse import urljoin
 
 from . import config
 
@@ -8,6 +9,14 @@ unifiable_n = {
     for k, v in config.UNIFIABLE.items()
     if k != "nbsp"
 }
+
+
+def resolve_url(base: str, url: str, *, fallback: Optional[str] = None) -> str:
+    """Keep malformed links local to their element instead of losing the page."""
+    try:
+        return urljoin(base, url)
+    except ValueError:
+        return url if fallback is None else fallback
 
 
 def hn(tag: str) -> int:
