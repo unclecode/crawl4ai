@@ -48,6 +48,11 @@ _TIER1_PATTERNS = [
     # DataDome — captcha delivery domain (structural, not the word "datadome")
     (re.compile(r"captcha-delivery\.com", re.IGNORECASE),
      "DataDome captcha"),
+    # Radware Bot Manager (formerly ShieldSquare) — captcha asset host. The
+    # sensor script on protected pages loads from cdn.perfdrive.com instead,
+    # so normal pages do not match.
+    (re.compile(r"captcha\.perfdrive\.com", re.IGNORECASE),
+     "Radware Bot Manager captcha"),
     # Imperva/Incapsula — resource iframe
     (re.compile(r"_Incapsula_Resource", re.IGNORECASE),
      "Imperva/Incapsula block"),
