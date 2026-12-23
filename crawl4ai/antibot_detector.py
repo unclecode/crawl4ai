@@ -39,8 +39,10 @@ _TIER1_PATTERNS = [
     # Cloudflare — IUAM challenge script
     (re.compile(r'/cdn-cgi/challenge-platform/\S+orchestrate', re.IGNORECASE),
      "Cloudflare JS challenge"),
-    # PerimeterX / HUMAN — block page with app ID assignment (not prose mentions)
-    (re.compile(r"window\._pxAppId\s*=", re.IGNORECASE),
+    # PerimeterX / HUMAN — block page: app ID assignment AND the challenge
+    # widget. The sensor script sets window._pxAppId on every page of a
+    # protected site, so the app ID alone does not mean the page is blocked.
+    (re.compile(r"\A(?=.*?window\._pxAppId\s*=)(?=.*?px-captcha)", re.IGNORECASE | re.DOTALL),
      "PerimeterX block"),
     # PerimeterX — captcha CDN
     (re.compile(r"captcha\.px-cdn\.net", re.IGNORECASE),
