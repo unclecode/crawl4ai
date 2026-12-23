@@ -94,6 +94,7 @@ if __name__ == "__main__":
   - `"fixed"` → each node must exceed `threshold` (0–1).  
   - `"dynamic"` → node scoring adjusts according to tag type, text/link density, etc.  
 - **`threshold`** (float, default ~0.48): The base or “anchor” cutoff.  
+- **`form_wrapper_share`** (float, default 0.4): Pruning removes `<form>` elements (search, login, newsletter), but a form that holds at least this share of the page’s visible text wraps the page (common on ASP.NET sites), so it is scored like any other block. Use `0` or `None` to remove every form.  
 
 **Algorithmic Factors**:
 

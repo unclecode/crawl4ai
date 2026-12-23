@@ -646,6 +646,8 @@ class PruningContentFilter(RelevantContentFilter):
         threshold: float = 0.48,
         preserve_classes: list = None,
         preserve_tags: list = None,
+        *,
+        form_wrapper_share: float = 0.4,
     ):
         """
         Initializes the PruningContentFilter class, if not provided, falls back to page metadata.
@@ -660,6 +662,9 @@ class PruningContentFilter(RelevantContentFilter):
             threshold (float): Fixed threshold value (default: 0.48).
             preserve_classes (list): CSS class names to always keep regardless of score (optional).
             preserve_tags (list): HTML tag names to always keep regardless of score (optional).
+            form_wrapper_share (float): Keyword-only. A <form> that holds at least this share (0-1) of the
+                body's visible text wraps the page, so it is scored like any other block instead of being
+                removed (default: 0.4). 0 or None: every <form> is removed.
         """
         super().__init__(None)
         # Deprecation: the BeautifulSoup engine is superseded by the lxml one.
@@ -680,6 +685,10 @@ class PruningContentFilter(RelevantContentFilter):
         self.threshold = threshold
         self.preserve_classes = set(preserve_classes) if preserve_classes else set()
         self.preserve_tags = set(preserve_tags) if preserve_tags else set()
+        # ASP.NET WebForms put the whole page in one <form>. On real pages wrapper
+        # forms hold 41-100 % of the text, search, login, newsletter and cart
+        # forms far less.
+        self.form_wrapper_share = form_wrapper_share
 
         # Add tag importance for dynamic threshold
         self.tag_importance = {
@@ -807,10 +816,50 @@ class PruningContentFilter(RelevantContentFilter):
             element.extract()
 
     def _remove_unwanted_tags(self, soup):
-        """Removes unwanted tags"""
+        """Removes unwanted tags, except a <form> that wraps the page"""
+        # Measured on the full tree, before anything is removed, so the result
+        # does not depend on the order of excluded_tags.
+        keep = set()
+        body = soup.find("body")
+        share = self.form_wrapper_share
+        forms = (
+            body.find_all("form")
+            if body and share and "form" in self.excluded_tags
+            else []
+        )
+        if forms:
+            lens = self._visible_text_lens(body)
+            need = share * lens[id(body)]
+            if need > 0:
+                keep = {id(f) for f in forms if lens[id(f)] >= need}
         for tag in self.excluded_tags:
             for element in soup.find_all(tag):
-                element.decompose()
+                if id(element) not in keep:
+                    element.decompose()
+
+    @staticmethod
+    def _visible_text_lens(body):
+        """``len(tag.get_text(strip=True))`` for ``body`` and every tag under it,
+        keyed by ``id(tag)``, in one bottom-up pass (linear, also for nested
+        forms). Counts the same strings as get_text(): no comments, no script /
+        style / template / ruby text. The lxml engine mirrors it."""
+        types = body.interesting_string_types
+        lens = {}
+        stack = [(body, False)]
+        while stack:
+            el, done = stack.pop()
+            if not done:
+                stack.append((el, True))
+                stack.extend((c, False) for c in el.contents if isinstance(c, Tag))
+                continue
+            n = 0
+            for c in el.contents:
+                if isinstance(c, Tag):
+                    n += lens[id(c)]
+                elif type(c) in types:
+                    n += len(c.strip())
+            lens[id(el)] = n
+        return lens
 
     def _is_preserved(self, node):
         """Check if a node matches the preserve whitelist."""
