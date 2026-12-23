@@ -910,7 +910,10 @@ class AsyncWebCrawler:
         # Skip it when the markdown input still has the tag: html2text applies
         # it itself, and applying a relative <base> twice doubles its path.
         if base_tag_match and not re.search(r'<base\s', markdown_input_html, re.IGNORECASE):
-            base_url = urljoin(base_url, base_tag_match.group(1))
+            try:
+                base_url = urljoin(base_url, base_tag_match.group(1))
+            except ValueError:
+                pass  # a malformed <base href> is ignored, as browsers do
 
         markdown_result: MarkdownGenerationResult = (
             markdown_generator.generate_markdown(

@@ -34,6 +34,18 @@ _VOID_TAGS = frozenset(
 )
 
 
+def _urljoin(base: str, url: str) -> str:
+    """urljoin that keeps a malformed URL as written instead of raising.
+
+    urljoin raises ValueError for a URL such as "//[host/path" (an unclosed
+    IPv6 bracket). One bad link must not lose the whole document.
+    """
+    try:
+        return urlparse.urljoin(base, url)
+    except ValueError:
+        return url
+
+
 # TODO:
 # Support decoded entities with UNIFIABLE.
 
@@ -324,7 +336,10 @@ class HTML2Text(html.parser.HTMLParser):
         if tag == "base" and start:
             href = attrs.get("href")
             if href:
-                self.baseurl = urlparse.urljoin(self.baseurl, href)
+                try:
+                    self.baseurl = urlparse.urljoin(self.baseurl, href)
+                except ValueError:
+                    pass  # a malformed <base href> is ignored, as browsers do
 
         # first thing inside the anchor tag is another tag
         # that produces some output
@@ -514,7 +529,7 @@ class HTML2Text(html.parser.HTMLParser):
             self.quote = not self.quote
 
         def link_url(self: HTML2Text, link: str, title: str = "") -> None:
-            url = urlparse.urljoin(self.baseurl, link)
+            url = _urljoin(self.baseurl, link)
             title = ' "{}"'.format(title) if title.strip() else ""
             self.o("]({url}{title})".format(url=escape_md(url), title=title))
 
@@ -613,9 +628,7 @@ class HTML2Text(html.parser.HTMLParser):
                     self.o("![" + escape_md(alt) + "]")
                     if self.inline_links:
                         href = attrs.get("href") or ""
-                        self.o(
-                            "(" + escape_md(urlparse.urljoin(self.baseurl, href)) + ")"
-                        )
+                        self.o("(" + escape_md(_urljoin(self.baseurl, href)) + ")")
                     else:
                         i = self.previousIndex(attrs)
                         if i is not None:
@@ -897,7 +910,7 @@ class HTML2Text(html.parser.HTMLParser):
                             "   ["
                             + str(link.count)
                             + "]: "
-                            + urlparse.urljoin(self.baseurl, link.attrs["href"])
+                            + _urljoin(self.baseurl, link.attrs["href"])
                         )
                         if "title" in link.attrs and link.attrs["title"] is not None:
                             # Keep decoded titles inside a single reference definition.

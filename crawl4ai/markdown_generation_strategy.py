@@ -20,7 +20,10 @@ def fast_urljoin(base: str, url: str) -> str:
         if base.endswith("/"):
             return base[:-1] + url
         return base + url
-    return urljoin(base, url)
+    try:
+        return urljoin(base, url)
+    except ValueError:  # malformed URL, e.g. "ftp://[host": keep it as written
+        return url
 
 
 class MarkdownGenerationStrategy(ABC):
