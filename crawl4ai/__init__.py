@@ -80,6 +80,8 @@ from .deep_crawling import (
 # NEW: Import AsyncUrlSeeder
 from .async_url_seeder import AsyncUrlSeeder
 from .domain_mapper import DomainMapper
+# WARC export
+from .warc import WARCWriter
 # Adaptive Crawler
 from .adaptive_crawler import (
     AdaptiveCrawler,
@@ -195,6 +197,7 @@ __all__ = [
     "start_colab_display_server",
     "setup_colab_environment",
     "hooks_to_string",
+    "WARCWriter",
     # C4A Script additions
     "c4a_compile",
     "c4a_validate", 
