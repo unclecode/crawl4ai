@@ -2635,6 +2635,12 @@ class LLMConfig:
                 # Unknown prefix: keep the provider and let LiteLLM read its
                 # own env var, instead of swapping in OpenAI (#2675)
                 self.api_token = None
+        if self.api_token is None and base_url and provider.startswith("openai/"):
+            # An OpenAI-compatible local server (LM Studio, vLLM, llama.cpp,
+            # ...) reached through "openai/<model>" + base_url often needs no
+            # key, but the OpenAI client refuses to send a request without
+            # one. Use the same placeholder as Ollama.
+            self.api_token = "no-token-needed"
         self.base_url = base_url
         self.temperature = temperature
         self.max_tokens = max_tokens
