@@ -1,6 +1,8 @@
 """Published cache entries must refer to complete content files."""
 
 import asyncio
+import os
+import stat
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from unittest.mock import patch
@@ -39,7 +41,7 @@ class PausedWrite:
     @asynccontextmanager
     async def open(self, path, mode="r", *args, **kwargs):
         async with self.original_open(path, mode, *args, **kwargs) as handle:
-            if mode != "w" or self.used:
+            if mode != "x" or self.used:
                 yield handle
                 return
             self.used = True
@@ -111,7 +113,7 @@ async def test_failed_write_can_be_retried(manager, monkeypatch):
     @asynccontextmanager
     async def fail_write(path, mode="r", *args, **kwargs):
         async with original_open(path, mode, *args, **kwargs) as handle:
-            if mode != "w":
+            if mode != "x":
                 yield handle
                 return
 
@@ -129,3 +131,16 @@ async def test_failed_write_can_be_retried(manager, monkeypatch):
     key = await manager._store_content("retryable content", "html")
     assert await manager._load_content(key, "html") == "retryable content"
     assert not list(Path(manager.content_paths["html"]).glob(".content-*"))
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file modes")
+@pytest.mark.asyncio
+async def test_content_file_keeps_the_usual_permissions(manager):
+    # mkstemp would create 0600 files; cache files follow the umask like before.
+    old_umask = os.umask(0o022)
+    try:
+        key = await manager._store_content("permission check", "html")
+    finally:
+        os.umask(old_umask)
+    path = Path(manager.content_paths["html"]) / key
+    assert stat.S_IMODE(path.stat().st_mode) == 0o644
