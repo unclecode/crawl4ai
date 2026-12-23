@@ -900,8 +900,8 @@ class PruningContentFilter(RelevantContentFilter):
             total_weight += self.metric_weights["tag_weight"]
 
         if self.metric_config["class_id_weight"]:
-            class_score = self._compute_class_id_weight(metrics["node"])
-            score += self.metric_weights["class_id_weight"] * max(0, class_score)
+            # Adds nothing to the score, but the weight has to stay in the total:
+            # without it every score goes up and the output changes (#2782).
             total_weight += self.metric_weights["class_id_weight"]
 
         if self.metric_config["text_length"]:

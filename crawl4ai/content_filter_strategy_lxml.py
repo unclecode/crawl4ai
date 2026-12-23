@@ -374,9 +374,8 @@ class PruningContentFilterLXML(PruningContentFilter):
             total += w["tag_weight"]
 
         if cfg["class_id_weight"]:
-            # Faithful to the original: _class_id_score is <= 0, so max(0, .)
-            # contributes nothing -- it only dilutes the denominator.
-            score += w["class_id_weight"] * max(0, self._class_id_score(node))
+            # Adds nothing to the score, but the weight has to stay in the total:
+            # without it every score goes up and the output changes (#2782).
             total += w["class_id_weight"]
 
         if cfg["text_length"]:
