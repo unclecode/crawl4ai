@@ -429,7 +429,13 @@ class LXMLWebScrapingStrategy(ContentScrapingStrategy):
                 # text_content(): one copy of the page per media element made
                 # memory and time grow as elements x page size.
                 text = self._bounded_text(current, max_length)
-                if len(text.split()) >= image_description_min_word_threshold:
+                # Text cut at the limit is long enough even when the threshold
+                # asks for more words than fit in it (the cut may drop one
+                # trailing space, hence the - 1).
+                if text and (
+                    len(text) >= max_length - 1
+                    or len(text.split()) >= image_description_min_word_threshold
+                ):
                     return text
             current = current.getparent()
         return None

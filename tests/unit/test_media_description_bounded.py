@@ -138,3 +138,23 @@ def test_a_long_run_of_whitespace_inside_a_text_node_does_not_hide_the_caption()
 def test_long_text_is_cut_at_the_limit_without_splitting_words_at_tags():
     desc = _desc("<p>" + "H<sub>2</sub>O " * 300 + "</p>", 40)
     assert desc == " ".join(["H2O"] * 10)
+
+
+def test_a_cut_description_passes_a_high_word_threshold():
+    # 150 words do not fit in the limit; counting words only in the cut text
+    # made any threshold above what fits return None.
+    caption = "word " * 150
+    html = f"<html><body><div>{caption}{IMG.format(i=1)}</div></body></html>"
+
+    images = _scrape(html, image_description_min_word_threshold=120).media.images
+
+    assert images[0].desc is not None
+    assert len(images[0].desc) <= IMAGE_DESCRIPTION_MAX_LENGTH
+
+
+def test_a_short_description_still_respects_the_threshold():
+    html = f"<html><body><div>Two words{IMG.format(i=1)}</div></body></html>"
+
+    images = _scrape(html, image_description_min_word_threshold=5).media.images
+
+    assert images[0].desc is None
