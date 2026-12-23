@@ -199,11 +199,7 @@ class BFSDeepCrawlStrategy(DeepCrawlStrategy):
             self.logger.info(f"Limiting to {remaining_capacity} URLs due to max_pages limit")
             
         # Process the final selected links
-        for url, score in valid_links:
-            # attach the score to metadata if needed
-            if score:
-                result.metadata = result.metadata or {}
-                result.metadata["score"] = score
+        for url, _ in valid_links:
             next_level.append((url, source_url))
             depths[url] = next_depth
 
@@ -280,6 +276,8 @@ class BFSDeepCrawlStrategy(DeepCrawlStrategy):
                 result.metadata["depth"] = depth
                 parent_url = parents.get(url)
                 result.metadata["parent_url"] = parent_url
+                if self.url_scorer:
+                    result.metadata["score"] = self.url_scorer.score(url)
                 results.append(result)
 
                 # Only discover links from successful crawls
@@ -387,6 +385,8 @@ class BFSDeepCrawlStrategy(DeepCrawlStrategy):
                 result.metadata["depth"] = depth
                 parent_url = parents.get(url)
                 result.metadata["parent_url"] = parent_url
+                if self.url_scorer:
+                    result.metadata["score"] = self.url_scorer.score(url)
                 
                 # Count only successful crawls
                 if result.success:
