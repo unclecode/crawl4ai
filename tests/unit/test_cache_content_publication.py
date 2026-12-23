@@ -1,6 +1,8 @@
 """Published cache entries must refer to complete content files."""
 
 import asyncio
+import os
+import stat
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from unittest.mock import patch
@@ -129,3 +131,15 @@ async def test_failed_write_can_be_retried(manager, monkeypatch):
     key = await manager._store_content("retryable content", "html")
     assert await manager._load_content(key, "html") == "retryable content"
     assert not list(Path(manager.content_paths["html"]).glob(".content-*"))
+
+
+@pytest.mark.asyncio
+async def test_content_file_keeps_the_usual_permissions(manager):
+    # mkstemp would create 0600 files; cache files follow the umask like before.
+    old_umask = os.umask(0o022)
+    try:
+        key = await manager._store_content("permission check", "html")
+    finally:
+        os.umask(old_umask)
+    path = Path(manager.content_paths["html"]) / key
+    assert stat.S_IMODE(path.stat().st_mode) == 0o644

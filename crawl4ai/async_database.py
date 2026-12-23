@@ -1,6 +1,6 @@
 import os
 import time
-import tempfile
+import uuid
 from pathlib import Path
 import aiosqlite
 import asyncio
@@ -648,10 +648,11 @@ class AsyncDatabaseManager:
         if not os.path.exists(file_path):
             # Publish only complete files: concurrent writers may reuse this
             # content before the first writer finishes or after it is cancelled.
-            fd, temporary_path = tempfile.mkstemp(
-                prefix=".content-", dir=os.path.dirname(file_path)
+            # A unique name with a plain open (not mkstemp) keeps the usual
+            # file permissions instead of 0600.
+            temporary_path = os.path.join(
+                os.path.dirname(file_path), f".content-{uuid.uuid4().hex}"
             )
-            os.close(fd)
             try:
                 async with aiofiles.open(temporary_path, "w", encoding="utf-8") as f:
                     await f.write(content)
