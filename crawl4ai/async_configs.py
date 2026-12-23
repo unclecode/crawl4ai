@@ -449,19 +449,20 @@ def _filter_untrusted_fields(type_name: str, params: dict) -> dict:
             )
     if type_name == "URLPatternFilter":
         # Regex and *.domain:// patterns compile unescaped, and globs not led by * search in
-        # quadratic time; allow only *-led globs, /prefix/* and *.ext.
+        # quadratic time; allow only *-led globs, /prefix/* and *.ext. {a,b} multiplies
+        # patterns and its expansion could get past these checks; a list does the same.
         patterns = out.get("patterns")
         patterns = [patterns] if isinstance(patterns, str) else patterns
         if not isinstance(patterns, list) or not all(
             isinstance(p, str)
-            and not (p.startswith("^") or p.endswith("$") or "\\d" in p or "**" in p)
+            and not (p.startswith("^") or p.endswith("$") or "\\d" in p or "**" in p or "{" in p)
             and not ("://" in p and p.startswith("*."))
             and (p.startswith("*") or (p.count("*") == 1 and p.endswith("/*")))
             for p in patterns
         ):
             raise UntrustedConfigError(
                 "URLPatternFilter accepts only globs that start with '*' or end with a "
-                "single '/*' from an untrusted request"
+                "single '/*', without '**' or '{', from an untrusted request"
             )
     if type_name == "CompositeScorer" and any(
         isinstance(s, dict) and s.get("type") == "CompositeScorer" for s in out.get("scorers") or []
