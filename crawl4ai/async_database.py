@@ -1,10 +1,11 @@
 import os
 import time
+import tempfile
 from pathlib import Path
 import aiosqlite
 import asyncio
 from typing import Optional, Dict
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 import json
 from .models import CrawlResult, MarkdownGenerationResult, StringCompatibleMarkdown
 import aiofiles
@@ -645,8 +646,19 @@ class AsyncDatabaseManager:
 
         # Only write if file doesn't exist
         if not os.path.exists(file_path):
-            async with aiofiles.open(file_path, "w", encoding="utf-8") as f:
-                await f.write(content)
+            # Publish only complete files: concurrent writers may reuse this
+            # content before the first writer finishes or after it is cancelled.
+            fd, temporary_path = tempfile.mkstemp(
+                prefix=".content-", dir=os.path.dirname(file_path)
+            )
+            os.close(fd)
+            try:
+                async with aiofiles.open(temporary_path, "w", encoding="utf-8") as f:
+                    await f.write(content)
+                os.replace(temporary_path, file_path)
+            finally:
+                with suppress(FileNotFoundError):
+                    os.unlink(temporary_path)
 
         return content_hash
 
