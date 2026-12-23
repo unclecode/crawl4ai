@@ -9,7 +9,7 @@ import re
 import socket
 from typing import Dict, List, Optional
 from datetime import datetime, timezone
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 import aiohttp
 from aiohttp.abc import AbstractResolver
@@ -193,6 +193,14 @@ class WebhookDeliveryService:
                                 k: v
                                 for k, v in req_headers.items()
                                 if k.lower() != "content-type"
+                            }
+                        if urlsplit(next_url)[:2] != urlsplit(current)[:2]:
+                            # A different origin gets the body, but not the
+                            # sender's custom credentials.
+                            req_headers = {
+                                k: v
+                                for k, v in req_headers.items()
+                                if k.lower() in ("content-type", "user-agent")
                             }
                         current = next_url
                         continue
