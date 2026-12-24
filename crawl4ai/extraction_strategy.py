@@ -55,6 +55,67 @@ def _strip_markdown_fences(text: str) -> str:
     ).strip()
 
 
+# Appended to the extraction prompt when force_json_response is on. JSON mode
+# (response_format={"type": "json_object"}) can only return a single JSON
+# object, so asking for a top-level list wrapped in <blocks>...</blocks>
+# makes the model either drop all but the first record or stuff the list
+# into an invented string field. Ask for an object wrapping the list
+# instead; _parse_json_mode_blocks unwraps it.
+_JSON_MODE_INSTRUCTION = """
+
+IMPORTANT - JSON MODE OVERRIDE:
+The response must be a single JSON object (JSON mode cannot return a top-level
+list or XML tags). Ignore every instruction above about wrapping the result in
+<blocks>...</blocks> tags or returning a bare list. Return exactly one JSON
+object of the form {"items": [ {...}, {...} ]}, where "items" holds every
+extracted record as its own object, in page order. Do not return only the
+first record, and do not put the list inside a string value.
+"""
+
+
+def _unwrap_json_string(value: str):
+    """Parse a string that itself holds JSON, optionally <blocks>-wrapped.
+
+    Returns the parsed value, or None when the string is not JSON.
+    """
+    text = _strip_markdown_fences(value)
+    match = re.search(r"<blocks>(.*?)</blocks>", text, flags=re.DOTALL)
+    if match:
+        text = match.group(1).strip()
+    if not text.startswith(("[", "{")):
+        return None
+    try:
+        return json.loads(text)
+    except (ValueError, TypeError):
+        return None
+
+
+def _parse_json_mode_blocks(content: str) -> List[Dict[str, Any]]:
+    """Parse a force_json_response reply into a list of record dicts.
+
+    Accepts {"items": [...]}, any single-key object wrapping a list, a bare
+    list, a single record object, and the degraded shapes models produce
+    when the prompt asked for <blocks>: {"result": "<blocks>[...]</blocks>"}
+    or {"result": "[...]"}.
+    """
+    blocks = json.loads(_strip_markdown_fences(content))
+    if isinstance(blocks, dict) and len(blocks) == 1:
+        value = next(iter(blocks.values()))
+        if isinstance(value, list):
+            return value
+        if isinstance(value, str):
+            unwrapped = _unwrap_json_string(value)
+            if isinstance(unwrapped, list):
+                return unwrapped
+            if isinstance(unwrapped, dict):
+                return [unwrapped]
+    if isinstance(blocks, dict):
+        return [blocks]
+    if isinstance(blocks, list):
+        return blocks
+    raise ValueError(f"Unexpected JSON-mode extraction payload: {type(blocks).__name__}")
+
+
 def _get_top_level_structure(html_content: str, max_depth: int = 3) -> str:
     """Return a compact tag outline of the HTML body up to a given depth.
 
@@ -645,6 +706,35 @@ class LLMExtractionStrategy(ExtractionStrategy):
         
         super().__setattr__(name, value)  
         
+    def _build_prompt(self, url: str, html: str) -> str:
+        """Select the extraction prompt for this strategy and fill variables."""
+        variable_values = {
+            "URL": url,
+            "HTML": escape_json_string(sanitize_html(html)),
+        }
+
+        prompt_with_variables = PROMPT_EXTRACT_BLOCKS
+        if self.instruction:
+            variable_values["REQUEST"] = self.instruction
+            prompt_with_variables = PROMPT_EXTRACT_BLOCKS_WITH_INSTRUCTION
+
+        if self.extract_type == "schema" and self.schema:
+            variable_values["SCHEMA"] = json.dumps(self.schema, indent=2)
+            prompt_with_variables = PROMPT_EXTRACT_SCHEMA_WITH_INSTRUCTION
+
+        if self.extract_type == "schema" and not self.schema:
+            prompt_with_variables = PROMPT_EXTRACT_INFERRED_SCHEMA
+
+        for variable in variable_values:
+            prompt_with_variables = prompt_with_variables.replace(
+                "{" + variable + "}", variable_values[variable]
+            )
+
+        if self.force_json_response:
+            prompt_with_variables += _JSON_MODE_INSTRUCTION
+
+        return prompt_with_variables
+
     def extract(self, url: str, ix: int, html: str) -> List[Dict[str, Any]]:
         """
         Extract meaningful blocks or chunks from the given HTML using an LLM.
@@ -666,27 +756,7 @@ class LLMExtractionStrategy(ExtractionStrategy):
             # print("[LOG] Extracting blocks from URL:", url)
             print(f"[LOG] Call LLM for {url} - block index: {ix}")
 
-        variable_values = {
-            "URL": url,
-            "HTML": escape_json_string(sanitize_html(html)),
-        }
-
-        prompt_with_variables = PROMPT_EXTRACT_BLOCKS
-        if self.instruction:
-            variable_values["REQUEST"] = self.instruction
-            prompt_with_variables = PROMPT_EXTRACT_BLOCKS_WITH_INSTRUCTION
-
-        if self.extract_type == "schema" and self.schema:
-            variable_values["SCHEMA"] = json.dumps(self.schema, indent=2) # if type of self.schema is dict else self.schema
-            prompt_with_variables = PROMPT_EXTRACT_SCHEMA_WITH_INSTRUCTION
-
-        if self.extract_type == "schema" and not self.schema:
-            prompt_with_variables = PROMPT_EXTRACT_INFERRED_SCHEMA
-
-        for variable in variable_values:
-            prompt_with_variables = prompt_with_variables.replace(
-                "{" + variable + "}", variable_values[variable]
-            )
+        prompt_with_variables = self._build_prompt(url, html)
 
         try:
             response = perform_completion_with_backoff(
@@ -727,17 +797,7 @@ class LLMExtractionStrategy(ExtractionStrategy):
                     finish_reason = getattr(response.choices[0], "finish_reason", "unknown")
                     blocks = [_LLMExtractionError(0, f"LLM returned no content (finish_reason: {finish_reason})")]
                 elif self.force_json_response:
-                    blocks = json.loads(_strip_markdown_fences(content))
-                    if isinstance(blocks, dict):
-                        # If it has only one key which calue is list then assign that to blocks, exampled: {"news": [..]}
-                        if len(blocks) == 1 and isinstance(list(blocks.values())[0], list):
-                            blocks = list(blocks.values())[0]
-                        else:
-                            # If it has only one key which value is not list then assign that to blocks, exampled: { "article_id": "1234", ... }
-                            blocks = [blocks]
-                    elif isinstance(blocks, list):
-                        # If it is a list then assign that to blocks
-                        blocks = blocks
+                    blocks = _parse_json_mode_blocks(content)
                 else: 
                     # blocks = extract_xml_data(["blocks"], response.choices[0].message.content)["blocks"]
                     blocks = extract_xml_data(["blocks"], content)["blocks"]
@@ -852,27 +912,7 @@ class LLMExtractionStrategy(ExtractionStrategy):
         if self.verbose:
             print(f"[LOG] Call LLM for {url} - block index: {ix}")
 
-        variable_values = {
-            "URL": url,
-            "HTML": escape_json_string(sanitize_html(html)),
-        }
-
-        prompt_with_variables = PROMPT_EXTRACT_BLOCKS
-        if self.instruction:
-            variable_values["REQUEST"] = self.instruction
-            prompt_with_variables = PROMPT_EXTRACT_BLOCKS_WITH_INSTRUCTION
-
-        if self.extract_type == "schema" and self.schema:
-            variable_values["SCHEMA"] = json.dumps(self.schema, indent=2)
-            prompt_with_variables = PROMPT_EXTRACT_SCHEMA_WITH_INSTRUCTION
-
-        if self.extract_type == "schema" and not self.schema:
-            prompt_with_variables = PROMPT_EXTRACT_INFERRED_SCHEMA
-
-        for variable in variable_values:
-            prompt_with_variables = prompt_with_variables.replace(
-                "{" + variable + "}", variable_values[variable]
-            )
+        prompt_with_variables = self._build_prompt(url, html)
 
         try:
             response = await aperform_completion_with_backoff(
@@ -913,14 +953,7 @@ class LLMExtractionStrategy(ExtractionStrategy):
                     finish_reason = getattr(response.choices[0], "finish_reason", "unknown")
                     blocks = [_LLMExtractionError(0, f"LLM returned no content (finish_reason: {finish_reason})")]
                 elif self.force_json_response:
-                    blocks = json.loads(_strip_markdown_fences(content))
-                    if isinstance(blocks, dict):
-                        if len(blocks) == 1 and isinstance(list(blocks.values())[0], list):
-                            blocks = list(blocks.values())[0]
-                        else:
-                            blocks = [blocks]
-                    elif isinstance(blocks, list):
-                        blocks = blocks
+                    blocks = _parse_json_mode_blocks(content)
                 else:
                     blocks = extract_xml_data(["blocks"], content)["blocks"]
                     blocks = json.loads(blocks)
