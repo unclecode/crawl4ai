@@ -48,3 +48,4 @@ We thank the following security researchers for their responsible disclosure:
 | Jiwoo Kim (Arpe) | GitHub: [arpe1618](https://github.com/arpe1618) | Event-handler path and signed-in account takeover through process_iframes, and the result cache shared across API principals on the Docker server (0.9.7) | 2026-12-03 |
 | Gabriele Mossino, Giuseppe Toscano | GitHub: [chmod-600](https://github.com/chmod-600), [0x0ff53c](https://github.com/0x0ff53c) | Result cache shared across API principals on the Docker server, letting one principal poison extraction results served to others (0.9.7) | 2026-12-12 |
 | Jost Faganel | Kolega Labs | robots.txt wildcard rules blocking the crawler through regex backtracking (0.9.7) | 2026-12-21 |
+| Sidik Amin | GitHub: [agent-museng](https://github.com/agent-museng) | Viewport cap bypass through the viewport dict and float sizes, and unbounded device_scale_factor, on the Docker server (0.9.7) | 2026-12-22 |
