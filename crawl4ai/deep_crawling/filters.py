@@ -6,6 +6,8 @@ import re
 import logging
 from functools import lru_cache
 import fnmatch
+import ipaddress
+import socket
 from dataclasses import dataclass
 import weakref
 import math
@@ -453,8 +455,25 @@ class DomainFilter(URLFilter):
 
     @staticmethod
     def _normalize_domain(domain: str) -> str:
-        """Lowercase a domain and strip a trailing dot"""
-        return domain.lower().rstrip(".")
+        """Spell a host the way Chromium does, so a filter entry and a URL host
+        compare equal: lowercase, no trailing dot, IDNA for non-ASCII names,
+        and dotted-quad IPv4 whatever form it came in (octal, hex, one number,
+        IPv4-mapped IPv6)."""
+        host = domain.lower().rstrip(".")
+        if not host.isascii():
+            try:
+                host = host.encode("idna").decode("ascii").rstrip(".")
+            except UnicodeError:
+                return ""
+        try:
+            ip = ipaddress.ip_address(host.strip("[]"))
+            return str(ip.ipv4_mapped or ip) if ip.version == 6 else str(ip)
+        except ValueError:
+            pass
+        try:
+            return socket.inet_ntoa(socket.inet_aton(host))
+        except OSError:
+            return host
 
     @classmethod
     def _normalize_domains(cls, domains: Union[str, List[str]]) -> Set[str]:
@@ -471,12 +490,17 @@ class DomainFilter(URLFilter):
     @staticmethod
     @lru_cache(maxsize=10000)
     def _extract_domain(url: str) -> str:
-        """Extract the host from a URL, dropping userinfo/port and trailing dot"""
+        """Extract the host Chromium would open, dropping userinfo and port.
+        Only http(s): Chromium treats "\\" as "/" there, so it is replaced
+        before urlparse, which would otherwise read "a.com\\@b.com" as b.com."""
+        scheme, sep, rest = url.strip().partition(":")
+        if scheme.lower() not in ("http", "https"):
+            return ""
         try:
-            host = urlparse(url).hostname
+            host = urlparse(scheme + sep + rest.replace("\\", "/")).hostname
         except ValueError:
             return ""
-        return host.rstrip(".") if host else ""
+        return DomainFilter._normalize_domain(host) if host else ""
 
     def apply(self, url: str) -> bool:
         """Optimized domain checking with early returns"""
