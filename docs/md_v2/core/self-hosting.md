@@ -107,6 +107,7 @@ ANTHROPIC_API_KEY=your-anthropic-key
 
 # Other providers as needed
 # DEEPSEEK_API_KEY=your-deepseek-key
+# NVIDIA_NIM_API_KEY=
 # GROQ_API_KEY=your-groq-key
 # TOGETHER_API_KEY=your-together-key
 # MISTRAL_API_KEY=your-mistral-key
