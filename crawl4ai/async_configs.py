@@ -337,6 +337,8 @@ _DEFAULT_MAX_TIMEOUT_MS = 60_000
 _MAX_SCROLL_STEPS = 1000
 _MAX_DELAY_SECONDS = 60  # ceiling for the untrusted delay fields (_delay_defaults below)
 _MAX_VIEWPORT = 4000
+_MIN_DEVICE_SCALE_FACTOR = 0.1
+_MAX_DEVICE_SCALE_FACTOR = 4
 _MAX_PDF_BYTES = 100 * 1024 * 1024
 _MAX_PDF_PAGES = 2000
 _MAX_PDF_SECONDS = 300
@@ -530,9 +532,27 @@ def _clamp_untrusted(type_name: str, params: dict) -> dict:
             if not wait_for.startswith("css:"):
                 params["wait_for"] = "css:" + wait_for
     elif type_name == "BrowserConfig":
-        for f in ("viewport_width", "viewport_height"):
-            if isinstance(params.get(f), int):
-                params[f] = max(1, min(params[f], _MAX_VIEWPORT))
+        # BrowserConfig.__init__ lets the viewport dict override the two
+        # scalars, so fold it into them here and clamp once.
+        viewport = params.pop("viewport", None)
+        if isinstance(viewport, dict) and viewport.get("type") == "dict":
+            viewport = viewport.get("value")
+        if isinstance(viewport, dict):
+            params["viewport_width"] = viewport.get("width", 1080)
+            params["viewport_height"] = viewport.get("height", 600)
+        for f, low, high in (
+            ("viewport_width", 1, _MAX_VIEWPORT),
+            ("viewport_height", 1, _MAX_VIEWPORT),
+            ("device_scale_factor", _MIN_DEVICE_SCALE_FACTOR, _MAX_DEVICE_SCALE_FACTOR),
+        ):
+            if f not in params:
+                continue
+            v = params[f]
+            if isinstance(v, bool) or not isinstance(v, (int, float)):
+                del params[f]  # the default applies
+                continue
+            v = max(low, min(v, high))
+            params[f] = v if f == "device_scale_factor" else int(v)
         # Every other mode is a managed browser, whose shared default context
         # would put callers' cookies and storage in one place.
         if "browser_mode" in params and params["browser_mode"] != "dedicated":
@@ -587,6 +607,15 @@ def _clamp_untrusted(type_name: str, params: dict) -> dict:
             if f in params:
                 v = params[f]
                 params[f] = cap if not isinstance(v, int) or v <= 0 else min(v, cap)
+    elif type_name == "VirtualScrollConfig":
+        # No field allowlist either, and the scroll loop sleeps
+        # scroll_count * wait_after_scroll with a page held.
+        if "scroll_count" in params:
+            v = params["scroll_count"]
+            ok = isinstance(v, int) and not isinstance(v, bool) and v >= 0
+            params["scroll_count"] = min(v, _MAX_SCROLL_STEPS) if ok else _MAX_SCROLL_STEPS
+        if "wait_after_scroll" in params:
+            params["wait_after_scroll"] = _cap_delay(params["wait_after_scroll"], 0.5)
     elif type_name == "DefaultMarkdownGenerator" and "options" in params:
         options = params["options"]
         # SDK clients send the dict wrapped: {"type": "dict", "value": {...}}

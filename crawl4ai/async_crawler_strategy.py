@@ -386,22 +386,36 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
                     # Generate a unique class name for this iframe
                     class_name = f"extracted-iframe-content-{i}"
 
-                    # Replace the iframe with a div containing the extracted content
-                    _iframe = iframe_content.replace("`", "\\`")
+                    # Replace the iframe with a div containing the extracted content.
+                    # The markup comes from another origin: pass it as an argument,
+                    # never as code, and drop what would run once it is in the page.
+                    # ponytail: blocklist, not a full sanitizer; Element.setHTML()
+                    # once every shipped browser has it.
                     await self.adapter.evaluate(page,
-                        f"""
-                        () => {{
-                            const iframe = document.getElementById('iframe-{i}');
+                        """
+                        ({ iframeId, html, className }) => {
+                            const iframe = document.getElementById(iframeId);
+                            if (!iframe) return;
                             const div = document.createElement('div');
                             const parser = new DOMParser();
-                            const doc = parser.parseFromString(`{_iframe}`, 'text/html');
-                            while (doc.body.firstChild) {{
+                            const doc = parser.parseFromString(html, 'text/html');
+                            doc.querySelectorAll('script, iframe, frame, object, embed, base, meta')
+                                .forEach((el) => el.remove());
+                            doc.querySelectorAll('*').forEach((el) => {
+                                for (const attr of Array.from(el.attributes)) {
+                                    if (attr.name.toLowerCase().startsWith('on')) {
+                                        el.removeAttribute(attr.name);
+                                    }
+                                }
+                            });
+                            while (doc.body.firstChild) {
                                 div.appendChild(doc.body.firstChild);
-                            }}
-                            div.className = '{class_name}';
+                            }
+                            div.className = className;
                             iframe.replaceWith(div);
-                        }}
-                    """
+                        }
+                    """,
+                        {"iframeId": f"iframe-{i}", "html": iframe_content or "", "className": class_name},
                     )
                 else:
                     self.logger.warning(
@@ -1047,7 +1061,7 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
 
             # Handle virtual scroll if configured (after wait_for so container exists)
             if config.virtual_scroll_config:
-                await self._handle_virtual_scroll(page, config.virtual_scroll_config)
+                await self._handle_virtual_scroll(page, config.virtual_scroll_config, config.page_timeout)
 
             # Pre-content retrieval hooks and delay
             await self.execute_hook("before_retrieve_html", page, context=context, config=config)
@@ -1366,7 +1380,7 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
             # await page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
             await self.safe_scroll(page, 0, total_height)
 
-    async def _handle_virtual_scroll(self, page: Page, config: "VirtualScrollConfig"):
+    async def _handle_virtual_scroll(self, page: Page, config: "VirtualScrollConfig", timeout_ms: Optional[float] = None):
         """
         Handle virtual scroll containers (e.g., Twitter-like feeds) by capturing
         content at different scroll positions and merging unique elements.
@@ -1384,6 +1398,7 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
         Args:
             page: The Playwright page object
             config: Virtual scroll configuration
+            timeout_ms: Time budget for the whole scroll loop (page_timeout)
         """
         try:
             # Import VirtualScrollConfig to avoid circular import
@@ -1411,6 +1426,9 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
                 const htmlChunks = [];
                 let previousHTML = container.innerHTML;
                 let scrollCount = 0;
+                // The loop runs inside one evaluate() call, so nothing outside
+                // can stop it: it stops itself at the time budget.
+                const deadline = Date.now() + config.timeout_ms;
                 
                 // Determine scroll amount
                 let scrollAmount;
@@ -1423,12 +1441,13 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
                 }
                 
                 // Perform scrolling
-                while (scrollCount < config.scroll_count) {
+                while (scrollCount < config.scroll_count && Date.now() < deadline) {
                     // Scroll the container
                     container.scrollTop += scrollAmount;
                     
                     // Wait for content to potentially load
-                    await new Promise(resolve => setTimeout(resolve, config.wait_after_scroll * 1000));
+                    const wait = Math.min(config.wait_after_scroll * 1000, deadline - Date.now());
+                    await new Promise(resolve => setTimeout(resolve, Math.max(wait, 0)));
                     
                     // Get current HTML
                     const currentHTML = container.innerHTML;
@@ -1512,7 +1531,9 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
             """
             
             # Execute virtual scroll capture
-            result = await self.adapter.evaluate(page, virtual_scroll_js, config.to_dict())
+            result = await self.adapter.evaluate(
+                page, virtual_scroll_js, {**config.to_dict(), "timeout_ms": timeout_ms or 60000}
+            )
             
             if result.get("replaced", False):
                 self.logger.success(

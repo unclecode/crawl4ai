@@ -6,7 +6,10 @@ the rule to the equivalent '/*?*', which survives the round trip.
 """
 
 import asyncio
+import random
+import re
 import sys
+import subprocess
 
 import pytest
 
@@ -242,3 +245,44 @@ def test_query_allow_still_wins_below_py314(path, expected, tmp_path):
 )
 def test_wildcard_rules_compete_by_length(rules, path, expected, tmp_path):
     assert _can_fetch(f"User-agent: *\n{rules}\n", path, tmp_path) is expected
+
+
+@pytest.mark.parametrize(
+    "rule",
+    ["Disallow: /" + "*a" * 12 + "*b", "Disallow: /" + "*a" * 12 + "*b$"],
+)
+def test_many_wildcards_do_not_backtrack(rule):
+    """A hostile robots.txt must not stall the check. Matching '*' with a regex
+    of '.*' groups backtracked polynomially: 5 stars on a 200-char path took
+    over a minute. The check runs on the event loop, so it must stay fast.
+    Runs in a child process: a stuck regex holds the GIL, so a thread can't time out."""
+    code = (
+        "import sys, crawl4ai.utils\n"
+        "from urllib.robotparser import RobotFileParser\n"
+        "rp = RobotFileParser()\n"
+        "rp.parse(['User-agent: *', sys.argv[1]])\n"
+        "print(rp.can_fetch('bot', 'http://e.test/' + 'a' * 2000))\n"
+    )
+    out = subprocess.run(
+        [sys.executable, "-c", code, rule], capture_output=True, text=True, timeout=10
+    )
+    assert out.stdout.strip() == "True", out.stderr[-500:]
+
+
+@pytest.mark.skipif(_STDLIB_ROBOTS_RFC9309, reason="the patch is only installed on the old stdlib parser")
+def test_wildcard_match_agrees_with_regex():
+    """The linear matcher gives the same answer as the old regex on small inputs."""
+    from urllib.robotparser import RuleLine
+
+    rng = random.Random(0)
+    for _ in range(3000):
+        path = "/" + "".join(rng.choice("ab*") for _ in range(rng.randint(0, 6)))
+        if rng.random() < 0.3:
+            path += "%24"
+        filename = "/" + "".join(rng.choice("ab") for _ in range(rng.randint(0, 8)))
+        rule = RuleLine("x", False)
+        rule.path = path.replace("*", "%2A")
+        regex = "^" + re.escape(rule.path.replace("%2A", "*")).replace("\\*", ".*")
+        if regex.endswith("%24"):
+            regex = regex[:-3] + "$"
+        assert rule.applies_to(filename) == bool(re.match(regex, filename)), (path, filename)
