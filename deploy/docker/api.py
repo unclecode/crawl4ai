@@ -26,7 +26,11 @@ from crawl4ai import (
     LLMConfig,
     CrawlResult,
 )
-from crawl4ai.async_configs import Provenance, UntrustedConfigError
+from crawl4ai.async_configs import (
+    UNTRUSTED_FIELD_ALLOWLIST,
+    Provenance,
+    UntrustedConfigError,
+)
 from crawl4ai.async_crawler_strategy import request_hooks
 from hook_registry import build_declarative_hooks, HookValidationError
 from llm_broker import LLMProviderNotAllowed
@@ -653,6 +657,53 @@ async def stream_results(crawler: AsyncWebCrawler, results_gen: AsyncGenerator) 
             await _dispose_crawler(crawler)
 
 
+# Never taken from base_config: the route (stream) and the one-URL check (deep
+# crawl) belong to the request, and the deprecated cache flags raise when set.
+_BASE_CONFIG_EXCLUDED = {
+    "stream",
+    "deep_crawl_strategy",
+    *CrawlerRunConfig._UNWANTED_PROPS,
+}
+
+
+def _sent_crawler_fields(raw: dict) -> set:
+    """Fields the client set, read where CrawlerRunConfig.load() reads them.
+    A field the untrusted gate drops was not set by the client."""
+    if raw.get("type") == "dict" and "value" in raw:
+        raw = raw["value"]
+    elif "type" in raw and "params" in raw:
+        raw = dict(raw["params"])  # a dict or key/value pairs
+    return UNTRUSTED_FIELD_ALLOWLIST["CrawlerRunConfig"].intersection(raw)
+
+
+def _load_crawler_config(raw: dict, base_config: Optional[dict]) -> CrawlerRunConfig:
+    """Load a request's crawler config, then fill in the server's base_config.
+
+    A None or "" field takes the base value. So does a field the client did not
+    send, when the base value is a bool, number or text of the default's type (an
+    int also fits a float): a False or 0 default is no reason to skip it (#2121).
+    A value the client sent wins (#1505)."""
+    cfg = CrawlerRunConfig.load(raw, provenance=Provenance.UNTRUSTED)
+    sent = _sent_crawler_fields(raw)
+    for key, value in (base_config or {}).items():
+        if key in _BASE_CONFIG_EXCLUDED or not hasattr(cfg, key):
+            continue
+        if key == "fetch_ssl_certificate" and cfg.deep_crawl_strategy is not None:
+            continue  # a request may not combine these two; do not add the other half
+        current = getattr(cfg, key)
+        types = (type(value), type(current))
+        same_type = types[0] is types[1] or types == (int, float)
+        fills_default = (
+            key not in sent
+            and same_type
+            and isinstance(value, (int, float, str))  # bool is an int
+            and value != ""
+        )
+        if current is None or current == "" or fills_default:
+            setattr(cfg, key, value)
+    return cfg
+
+
 def _load_crawler_configs(
     crawler_configs: List[dict],
     base_config: Optional[dict] = None,
@@ -663,18 +714,10 @@ def _load_crawler_configs(
     same boundary and wire the PDF URL validator into every entry."""
     from crawl4ai.processors.pdf import PDFContentScrapingStrategy
 
-    config_list = [
-        CrawlerRunConfig.load(cc, provenance=Provenance.UNTRUSTED)
-        for cc in crawler_configs
-    ]
+    config_list = [_load_crawler_config(cc, base_config) for cc in crawler_configs]
     for cfg in config_list:
         if cfg.deep_crawl_strategy is not None:
             raise HTTPException(status_code=400, detail="Deep crawling supports exactly one URL per request.")
-        for key, value in (base_config or {}).items():
-            if hasattr(cfg, key):
-                current_value = getattr(cfg, key)
-                if current_value is None or current_value == "":
-                    setattr(cfg, key, value)
         # SSRF: per-URL PDF strategies need the validator wired too
         if isinstance(cfg.scraping_strategy, PDFContentScrapingStrategy):
             cfg.scraping_strategy.url_validator = validate_url_destination
@@ -772,7 +815,8 @@ async def handle_crawl_request(
     try:
         urls, refused = _normalize_and_validate_seeds(urls)
         browser_config = BrowserConfig.load(browser_config, provenance=Provenance.UNTRUSTED)
-        crawler_config = CrawlerRunConfig.load(crawler_config, provenance=Provenance.UNTRUSTED)
+        base_config = config["crawler"]["base_config"]
+        crawler_config = _load_crawler_config(crawler_config, base_config)
         from egress_broker import enforce_egress
         enforce_egress(browser_config)
         from governor import clamp_deep_crawl, deep_crawl_limits
@@ -787,7 +831,6 @@ async def handle_crawl_request(
             ) if config["crawler"]["rate_limiter"]["enabled"] else None
         )
         
-        base_config = config["crawler"]["base_config"]
         # Per-URL config list: deserialize each and apply base_config. Loaded
         # before a crawler is chosen, because the list decides which one runs.
         config_list = (
@@ -822,11 +865,6 @@ async def handle_crawl_request(
             effective_config = config_list
         else:
             # Single config (original behavior)
-            for key, value in base_config.items():
-                if hasattr(crawler_config, key):
-                    current_value = getattr(crawler_config, key)
-                    if current_value is None or current_value == "":
-                        setattr(crawler_config, key, value)
             effective_config = crawler_config
 
         results = []
