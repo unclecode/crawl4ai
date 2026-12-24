@@ -312,7 +312,7 @@ UNTRUSTED_FIELD_ALLOWLIST = {
         # scrolling / rendering
         "ignore_body_visibility", "scan_full_page", "scroll_delay",
         "max_scroll_steps", "process_iframes", "flatten_shadow_dom",
-        "remove_overlay_elements", "remove_consent_popups",
+        "remove_overlay_elements", "remove_consent_popups", "remove_invisible_text",
         "adjust_viewport_to_content", "virtual_scroll_config",
         # media / capture
         "screenshot", "screenshot_wait_for", "screenshot_height_threshold",
@@ -1864,6 +1864,12 @@ class CrawlerRunConfig():
                                       before extracting HTML. Targets known CMP providers like
                                       OneTrust, Cookiebot, TrustArc, Quantcast, Didomi, etc.
                                       Default: False.
+        remove_invisible_text (bool): If True, leave out text that a person looking at the page
+                                      cannot see (display: none, visibility: hidden, opacity: 0,
+                                      font-size: 0, clipped to nothing, moved far off the page).
+                                      This includes closed menus, tabs and accordions. Elements,
+                                      links and attributes are kept.
+                                      Default: False.
         simulate_user (bool): If True, simulate user interactions (mouse moves, clicks) for anti-bot measures.
                               Default: False.
         override_navigator (bool): If True, overrides navigator properties for more human-like behavior.
@@ -2031,6 +2037,7 @@ class CrawlerRunConfig():
         flatten_shadow_dom: bool = False,
         remove_overlay_elements: bool = False,
         remove_consent_popups: bool = False,
+        remove_invisible_text: bool = False,
         simulate_user: bool = False,
         override_navigator: bool = False,
         magic: bool = False,
@@ -2169,6 +2176,7 @@ class CrawlerRunConfig():
         self.flatten_shadow_dom = flatten_shadow_dom
         self.remove_overlay_elements = remove_overlay_elements
         self.remove_consent_popups = remove_consent_popups
+        self.remove_invisible_text = remove_invisible_text
         self.simulate_user = simulate_user
         self.override_navigator = override_navigator
         self.magic = magic
@@ -2541,6 +2549,7 @@ class CrawlerRunConfig():
             "flatten_shadow_dom": self.flatten_shadow_dom,
             "remove_overlay_elements": self.remove_overlay_elements,
             "remove_consent_popups": self.remove_consent_popups,
+            "remove_invisible_text": self.remove_invisible_text,
             "simulate_user": self.simulate_user,
             "override_navigator": self.override_navigator,
             "magic": self.magic,
