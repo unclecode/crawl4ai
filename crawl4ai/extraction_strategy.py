@@ -2481,6 +2481,9 @@ class JsonXPathExtractionStrategy(JsonElementExtractionStrategy):
         return etree.tostring(element, encoding="unicode")
 
     def _get_element_attribute(self, element, attribute: str):
+        # A selector ending in /@attr returns the attribute value as a string.
+        if isinstance(element, str):
+            return str(element)
         return element.get(attribute)
 
     def _resolve_source(self, element, source: str):
