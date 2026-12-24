@@ -7,10 +7,93 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.7] - 2026-12-24
+
+0.9.7 is a security and bug-fix release. It closes six coordinated-disclosure advisories. Three reach the library: JavaScript injection through `process_iframes`, memory exhaustion through a table header `colspan`, and a ReDoS through robots.txt wildcards. Three are in the Docker server: a result cache shared between API callers, an uncapped `VirtualScrollConfig`, and a viewport cap bypass. It also ships the bug fixes that landed on `develop` since 0.9.6. Everyone should upgrade.
+
+### Security
+
+- **JavaScript injection through `process_iframes` (CWE-94, high)**: with `process_iframes=True`, each iframe's markup was pasted into JavaScript source and run in the parent page, so a third-party frame could run code in the crawled site's origin, with the session the crawl carries. The markup is now passed as data, and scripts, embedded objects, and `on*` attributes are removed first. Off by default. Credit: Guo Huan ([3urek4](https://github.com/3urek4)) and Jiwoo Kim (Arpe) ([arpe1618](https://github.com/arpe1618)). (GHSA-TBD-1)
+- **Memory exhaustion through a table header `colspan` (CWE-770, medium)**: table extraction runs on every crawl by default, and the header `colspan` had no cap, so a 200-byte page could make the crawler allocate gigabytes. It is now capped at 1000, like body cells. Credit: Guo Huan ([3urek4](https://github.com/3urek4)). (GHSA-TBD-2)
+- **Uncapped `VirtualScrollConfig` (CWE-770, medium)**: `scroll_count` and `wait_after_scroll` had no cap for untrusted bodies, virtual scroll ignored `page_timeout`, and multi-URL `/crawl/stream` had no deadline, so 40 requests could hold every browser page. All three are now bounded. Credit: Aditay Kumar ([adityasunny06help-coder](https://github.com/adityasunny06help-coder)). (GHSA-TBD-3)
+- **Result cache shared between API callers (CWE-488, medium)**: cached results were keyed by URL only, so one caller could read a page another caller fetched while signed in, or plant a result for others. Cache entries are now separate per caller. Credit: Jiwoo Kim (Arpe) ([arpe1618](https://github.com/arpe1618)), Gabriele Mossino ([chmod-600](https://github.com/chmod-600)), and Giuseppe Toscano ([0x0ff53c](https://github.com/0x0ff53c)). (GHSA-TBD-4)
+- **ReDoS through robots.txt wildcards (CWE-1333, medium)**: with `check_robots_txt=True`, a rule with several `*` was turned into a regex that could block the event loop for minutes to hours. Rules are now matched in one pass, without a regex. Credit: Jost Faganel (Kolega Labs). (GHSA-TBD-5)
+- **Viewport cap bypass (CWE-770, medium)**: the 4000-pixel cap skipped the `viewport` dict and float sizes, and `device_scale_factor` had no cap. Every form is now capped, and the scale factor is held between 0.1 and 4. Credit: Sidik Amin ([agent-museng](https://github.com/agent-museng)). (GHSA-TBD-6)
+
+Hardening, no advisory:
+
+- `DomainFilter` reads URL hosts the way Chromium does (backslashes, octal and hex IPv4, international names), so a deep crawl cannot leave `allowed_domains` through a URL the two read differently. Credit: Yujie Xing (Shandong University / QiAnXin Xingtu Lab).
+- The dead `CloudCrawlerStrategy` in `crawl4ai/legacy` is removed. It sent crawl URLs over plain HTTP to a retired service. No release since 0.5.0 could import it. Credit: Lintsure Security Team ([lintsure](https://github.com/lintsure)).
+- A `RegexExtractionStrategy` `pattern` that is not an integer is refused from untrusted bodies with 400, not a 500 error. (#2654)
+
+All reporters are credited in `SECURITY-CREDITS.md`. GitHub Security Advisories accompany this release.
+
 ### Changed
 
+- With `accept_downloads=True`, a link that opens a PDF now saves the file. Chromium used to open it in its viewer, so `downloaded_files` was empty. PDFs embedded in a page are left alone. (issue #2628)
+- The default User-Agent takes its Chrome version from the Chromium that Playwright installs. (#2677, #2733, issue #2673, thanks @Ha1baraA11)
+- `UserAgentGenerator.generate()` applies every constraint and raises `ValueError` when they cannot be met together. Without `browser_type` it builds one real browser, and `num_browsers` is ignored. (#2734, #2736, issues #2599, #2735)
+- Pages whose final HTTP status is 5xx are not cached. 404 and 410 pages still are. (#2763, issue #2758, thanks @hafezparast and @Abhiram-745)
+- Media descriptions (`desc`) stop at 500 characters. (#2596, #2799, issue #2595, thanks @Andy34G7)
+- `arun()` warns about crawl parameters passed without a config, which it does not apply. (#2680, issue #2679, thanks @FaustoS88)
 - Cloud links follow one rule: the product name links to https://crawl4ai.com/ with no tracking, and an offer ("Get a free API key", "1,000 free credits") links to https://crawl4ai.com/signin/ with a ref tag. The CLI notice, the README, the Docker Hub page and the docs follow it.
 - PyPI project URLs: Homepage is https://crawl4ai.com/, the GitHub repository is listed as Source.
+
+### Fixed
+
+**Browser and downloads**
+
+- Downloads: a crawl waits for its downloads, up to `page_timeout`, and then stops them. Concurrent crawls and crawls that share a session no longer mix up `downloaded_files`. Downloads work without `downloads_path` and with the undetected browser. (#2731, issues #2628, #1889)
+- The last page of a crawl is closed, so the site's scripts stop running after the crawl. (#2729, issue #2657)
+- An expired session is closed before its page is reused. (#2662, issue #2661, thanks @the-yash-rajput)
+- `kill_session()` finishes the cleanup of a recycled browser, so the next recycle does not wait 30 seconds. (#2644, issue #2643, thanks @the-yash-rajput)
+- `BrowserConfig` loads the random user-agent data only in random mode. (#2699, issue #2698, thanks @prassu017)
+
+**Config and serialization**
+
+- `dump()` and `load()` keep deep crawl filter and scorer arguments. A loaded `DomainFilter` allowed every domain. (#2425, issue #2424, thanks @Siddharth-DWT)
+- Deep crawl configs from `dump()` load on the Docker server, and `DFSDeepCrawlStrategy` keeps its parameters. (#2451, issue #2450, thanks @Siddharth-DWT)
+- `RegexExtractionStrategy` keeps its patterns through `dump()` and `load()`. (#2588, thanks @67-luck)
+- `ProxyConfig.from_string` accepts passwords that contain `@` and URLs with only a username. (#2590, issue #2589, thanks @67-luck)
+- An LLM provider that Crawl4AI does not know is kept. It was replaced with the default OpenAI provider and key. (#2732, issue #2675)
+
+**Markdown and content filters**
+
+- The rest of the document is kept after an unclosed preserved tag, and after a preserved tag with no end tag, such as `<img>`. (#2765, issue #2764, thanks @hafezparast; #2622, issue #2621, thanks @ErenAta16)
+- Link titles with double quotes no longer break the link, and reference links and images keep their titles. (#2625, issue #2624, thanks @ErenAta16; #2720, thanks @GoldArowana)
+- Google Docs pages with a fractional list margin convert to markdown. (#2620, issue #2619, thanks @ErenAta16)
+- `BM25ContentFilter` returns the paragraph it scored, not the inline element that closed it. (#2740, issue #2646)
+- `BM25ContentFilter` works on Chinese, Japanese, and Korean text without spaces. (#2649, issue #2647, thanks @feiiiiii5)
+- A markdown failure is logged as a warning with the URL. (#2737)
+
+**Cache, seeder, and robots.txt**
+
+- Cache content files are written completely or not at all, so an interrupted write cannot leave an empty file. (#2754, #2793, issue #2753, thanks @jlx1999s)
+- Database connections are closed when their setup fails or is cancelled. (#2756, issue #2755, thanks @jlx1999s)
+- `AsyncUrlSeeder.urls()` returns as soon as it is done, without a 5 second wait, and no longer hangs after `max_urls`. (#2512, issue #2509, thanks @PiUnknown)
+- robots.txt rules are ranked correctly on Python 3.13 releases that have the new parser. (#2750, issue #2749, thanks @ankit-creates)
+
+**Cloud CLI**
+
+- `crwl cloud profiles upload` shrinks a copy of the profile, not your local one, and stops if that fails. (#2739, issue #2666)
+- `crwl cloud profiles delete` matches an exact name before an ID prefix, upload errors no longer crash, and a trailing `/` in `api_url` works. (#2604, issue #2603, thanks @adityajai119)
+
+**Docker server**
+
+- Background jobs run on Python 3.10.
+- The arm64 image is built on a native ARM runner.
+
+### Documentation
+
+- Docs site: a slimmer Cloud strip, fewer layout shifts, structured data, and a redirect from the old Docker guide URL. (#2612, #2613, #2614)
+- Examples pass crawl parameters in a config. (#2680, thanks @FaustoS88)
+
+### Breaking Changes
+
+- Docker server, untrusted request bodies: `scroll_count` is capped at 1000, `wait_after_scroll` at 60 seconds, every viewport form at 4000 pixels, and `device_scale_factor` at 4. Multi-URL `/crawl/stream` stops at `limits.wall_clock_s`.
+- Docker server: API callers no longer share cached results. Entries cached by an earlier version are not visible to callers with their own identity.
+- Library: `UserAgentGenerator.generate()` raises `ValueError` for constraints that cannot be met.
+- Library: virtual scroll stops at `page_timeout`. Raise `page_timeout` for very long scrolls.
 
 ## [0.9.6] - 2026-11-20
 
