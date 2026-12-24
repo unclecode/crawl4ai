@@ -334,6 +334,12 @@ async def process_llm_extraction(
             error=str(e)
         )
 
+def _challenge_wait(config: dict) -> Optional[float]:
+    """Seconds to wait on a challenge that solves itself (Cloudflare JS) when
+    the request does not say: config.yml's crawler.challenge_wait_sec."""
+    return config["crawler"].get("challenge_wait_sec", 15) or None
+
+
 async def handle_markdown_request(
     url: str,
     filter_type: FilterType,
@@ -398,7 +404,8 @@ async def handle_markdown_request(
             config=CrawlerRunConfig(
                 markdown_generator=md_generator,
                 scraping_strategy=LXMLWebScrapingStrategy(),
-                cache_mode=cache_mode
+                cache_mode=cache_mode,
+                wait_for_challenge=_challenge_wait(_cfg),
             )
         )
 
@@ -684,6 +691,15 @@ def _load_crawler_configs(
     return config_list
 
 
+def _apply_challenge_wait(configs: List[CrawlerRunConfig], config: dict) -> None:
+    """Give the configs that leave wait_for_challenge unset the server's wait.
+    A request turns it off with 0. Shared by the streaming and non-streaming
+    crawl handlers."""
+    for cfg in configs:
+        if cfg.wait_for_challenge is None:
+            cfg.wait_for_challenge = _challenge_wait(config)
+
+
 def _needs_pdf_crawler(
     crawler_config: CrawlerRunConfig,
     config_list: Optional[List[CrawlerRunConfig]] = None,
@@ -795,6 +811,7 @@ async def handle_crawl_request(
             if crawler_configs
             else None
         )
+        _apply_challenge_wait(config_list or [crawler_config], config)
 
         from crawler_pool import get_crawler, release_crawler
         from crawl4ai.processors.pdf import PDFContentScrapingStrategy, PDFCrawlerStrategy
@@ -1030,6 +1047,7 @@ async def handle_stream_crawl_request(
             if crawler_configs
             else None
         )
+        _apply_challenge_wait(config_list or [crawler_config], config)
 
         # Deep crawl streaming supports exactly one start URL
         if crawler_config.deep_crawl_strategy is not None and len(urls) + len(refused) != 1:

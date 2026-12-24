@@ -308,7 +308,8 @@ UNTRUSTED_FIELD_ALLOWLIST = {
         # timing / waiting
         "wait_until", "page_timeout", "wait_for", "wait_for_timeout",
         "body_visibility_timeout",
-        "wait_for_images", "delay_before_return_html", "mean_delay", "max_range",
+        "wait_for_images", "delay_before_return_html", "wait_for_challenge",
+        "mean_delay", "max_range",
         # scrolling / rendering
         "ignore_body_visibility", "scan_full_page", "scroll_delay",
         "max_scroll_steps", "process_iframes", "flatten_shadow_dom",
@@ -493,12 +494,13 @@ def _clamp_untrusted(type_name: str, params: dict) -> dict:
             return min(_DEFAULT_MAX_TIMEOUT_MS, ceiling)
         return min(int(v), ceiling)
 
-    # delay_before_return_html and screenshot_wait_for are held with a browser
-    # page open; mean_delay and max_range seed the arun_many rate limiter. All
-    # are seconds, not ms, so they get their own cap rather than reusing the ms
-    # timeout ceiling.
+    # delay_before_return_html, wait_for_challenge and screenshot_wait_for are
+    # held with a browser page open; mean_delay and max_range seed the
+    # arun_many rate limiter. All are seconds, not ms, so they get their own
+    # cap rather than reusing the ms timeout ceiling.
     _delay_defaults = {
         "delay_before_return_html": 0.1,
+        "wait_for_challenge": None,
         "screenshot_wait_for": None,
         "mean_delay": 0.1,
         "max_range": 0.3,
@@ -1826,6 +1828,13 @@ class CrawlerRunConfig():
                                 Default: False.
         delay_before_return_html (float): Delay in seconds before retrieving final HTML.
                                           Default: 0.1.
+        wait_for_challenge (float or None): When the loaded page is an anti-bot challenge that
+                                            solves itself in a real browser (a Cloudflare JS
+                                            challenge), wait up to this many seconds on the same
+                                            page for it to load the real content, instead of
+                                            returning the challenge page. Captchas never solve
+                                            themselves and are not waited for.
+                                            Default: None (off).
         mean_delay (float): Mean base delay between requests when calling arun_many.
                             Default: 0.1.
         max_range (float): Max random additional delay range for requests in arun_many.
@@ -2014,6 +2023,7 @@ class CrawlerRunConfig():
         wait_for_timeout: int = None,
         wait_for_images: bool = False,
         delay_before_return_html: float = 0.1,
+        wait_for_challenge: Optional[float] = None,
         mean_delay: float = 0.1,
         max_range: float = 0.3,
         semaphore_count: int = 5,
@@ -2145,6 +2155,7 @@ class CrawlerRunConfig():
         self.wait_for_timeout = wait_for_timeout
         self.wait_for_images = wait_for_images
         self.delay_before_return_html = delay_before_return_html
+        self.wait_for_challenge = wait_for_challenge
         self.mean_delay = mean_delay
         self.max_range = max_range
         self.semaphore_count = semaphore_count
@@ -2526,6 +2537,7 @@ class CrawlerRunConfig():
             "wait_for_timeout": self.wait_for_timeout,
             "wait_for_images": self.wait_for_images,
             "delay_before_return_html": self.delay_before_return_html,
+            "wait_for_challenge": self.wait_for_challenge,
             "mean_delay": self.mean_delay,
             "max_range": self.max_range,
             "semaphore_count": self.semaphore_count,

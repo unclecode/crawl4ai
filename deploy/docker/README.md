@@ -731,6 +731,7 @@ payload = {
 - The list is used for one URL or many, on both `/crawl` and `/crawl/stream`.
 - When a list is sent, `crawler_config` is ignored. It is not a fallback: a URL that no entry matches comes back as a failed result (`No matching configuration found for URL: ...`), so end the list with a catch-all entry (`"url_matcher": "*"`).
 - The server's `crawler.base_config` defaults from `config.yml` are applied to each entry on both endpoints.
+- An entry that does not set `wait_for_challenge` gets the server's `crawler.challenge_wait_sec` (15 s, only spent on a Cloudflare JS challenge). The same goes for `crawler_config`. Send `0` to turn it off.
 - A list that mixes `PDFContentScrapingStrategy` entries with other scraping strategies is refused with `400`, because one crawler serves every URL of a request.
 
 ### Asynchronous Jobs with Webhooks

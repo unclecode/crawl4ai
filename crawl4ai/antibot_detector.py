@@ -66,6 +66,23 @@ _TIER1_PATTERNS = [
      "Network security block"),
 ]
 
+# Challenges that solve themselves in a real browser: a script checks the
+# browser and then loads the real page, with no captcha to answer. Waiting on
+# the page gets the content; retrying just loads the challenge again.
+_SELF_SOLVING_CHALLENGE_PATTERNS = [
+    # Cloudflare — IUAM / managed challenge script
+    re.compile(r'/cdn-cgi/challenge-platform/\S+orchestrate', re.IGNORECASE),
+    # Cloudflare — challenge form with anti-bot token
+    re.compile(r'challenge-form.*?__cf_chl_f_tk=', re.IGNORECASE | re.DOTALL),
+]
+
+
+def is_self_solving_challenge(html: str) -> bool:
+    """True when the page is a challenge that a real browser gets past by waiting."""
+    snippet = (html or "")[:15000]
+    return any(pattern.search(snippet) for pattern in _SELF_SOLVING_CHALLENGE_PATTERNS)
+
+
 # ---------------------------------------------------------------------------
 # Tier 2: Medium-confidence patterns — only match on SHORT pages (< 10KB)
 # These terms appear in real content (articles, login forms, security blogs)
