@@ -94,12 +94,12 @@ All issues below are fixed in the version named. Advisories with a GHSA id are p
 
 | ID | Severity | Component | Description | Fix |
 |----|----------|-----------|-------------|-----|
-| GHSA-TBD-1 | HIGH | Library + Docker API | `process_iframes` runs iframe content as JavaScript in the parent page (CWE-94) | Markup passed as an argument; scripts, embeds and `on*` attributes removed |
-| GHSA-TBD-2 | MEDIUM | Library + Docker API | Unbounded table header `colspan` exhausts memory under the default config (CWE-770) | Header `colspan` capped at 1000, like body cells |
-| GHSA-TBD-3 | MEDIUM | Docker API | Uncapped `VirtualScrollConfig` lets 40 requests hold every browser page (CWE-770) | Capped at 1000 scrolls and 60 seconds per wait; loop stops at `page_timeout`; stream deadline added |
-| GHSA-TBD-4 | MEDIUM | Docker API | Result cache shared between API callers, leaking signed-in pages and allowing planted results (CWE-488) | Cache entries keyed by caller and URL |
-| GHSA-TBD-5 | MEDIUM | Library + Docker API | ReDoS via robots.txt wildcard rules when `check_robots_txt` is on (CWE-1333) | Wildcards matched in one pass, without a regex |
-| GHSA-TBD-6 | MEDIUM | Docker API | Viewport cap bypass via the `viewport` dict and float sizes; unbounded `device_scale_factor` (CWE-770) | Every viewport form capped at 4000; scale factor held between 0.1 and 4 |
+| GHSA-95qg-3rhx-6rrx | HIGH | Library + Docker API | `process_iframes` runs iframe content as JavaScript in the parent page (CWE-94) | Markup passed as an argument; scripts, embeds and `on*` attributes removed |
+| GHSA-p67f-fww3-4q3g | MEDIUM | Library + Docker API | Unbounded table header `colspan` exhausts memory under the default config (CWE-770) | Header `colspan` capped at 1000, like body cells |
+| GHSA-2w9h-3vjq-xv58 | MEDIUM | Docker API | Uncapped `VirtualScrollConfig` lets 40 requests hold every browser page (CWE-770) | Capped at 1000 scrolls and 60 seconds per wait; loop stops at `page_timeout`; stream deadline added |
+| GHSA-jgf4-4pxj-pp2r | MEDIUM | Docker API | Result cache shared between API callers, leaking signed-in pages and allowing planted results (CWE-488) | Cache entries keyed by caller and URL |
+| GHSA-p4h7-j9m9-73gh | MEDIUM | Library + Docker API | ReDoS via robots.txt wildcard rules when `check_robots_txt` is on (CWE-1333) | Wildcards matched in one pass, without a regex |
+| GHSA-gf93-vhrg-r67r | MEDIUM | Docker API | Viewport cap bypass via the `viewport` dict and float sizes; unbounded `device_scale_factor` (CWE-770) | Every viewport form capped at 4000; scale factor held between 0.1 and 4 |
 
 ### Fixed in v0.9.6 (2026-11-20)
 
