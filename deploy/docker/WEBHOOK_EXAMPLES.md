@@ -376,3 +376,10 @@ Check the application logs for webhook delivery status:
 ```bash
 docker logs crawl4ai-container | grep -i webhook
 ```
+
+### Local Testing
+
+To inspect webhook payloads before deploying your handler—or forward deliveries from a Docker container or remote Crawl4AI instance to a local server:
+
+- **Inspect payloads without a server:** Create a free test URL with [Hookdeck Inspect](https://inspect.hookdeck.com/) (no sign-up required) or [Webhook.site](https://webhook.site/) and set it as `webhook_url`.
+- **Forward to a local handler (port 8080):** Run `hookdeck listen 8080 crawl4ai --path /webhooks/crawl-complete` with [Hookdeck CLI](https://hookdeck.com/cli) and paste the printed `Requests to` HTTPS URL into `webhook_url`, or use a tunnel such as `cloudflared`.
