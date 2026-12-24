@@ -425,6 +425,24 @@ class AsyncWebCrawler:
                     _original_proxy_config = config.proxy_config
                     _block_reason = ""
                     _done = False
+                    # is_blocked() gives the same verdict for the same status and
+                    # html. The retry loop, the fallback decision and the final
+                    # block check below often look at the same response, so keep
+                    # the last verdict and reuse it when the inputs are the same.
+                    _last_block_check = None  # (status_code, html, verdict)
+
+                    def _check_blocked(status_code, page_html):
+                        nonlocal _last_block_check
+                        if (
+                            _last_block_check is not None
+                            and _last_block_check[0] == status_code
+                            and _last_block_check[1] == page_html
+                        ):
+                            return _last_block_check[2]
+                        verdict = is_blocked(status_code, page_html)
+                        _last_block_check = (status_code, page_html, verdict)
+                        return verdict
+
                     crawl_result = None
                     _crawl_stats = {
                         "attempts": 0,
@@ -527,7 +545,7 @@ class AsyncWebCrawler:
                                     _blocked = False
                                     _block_reason = ""
                                 else:
-                                    _blocked, _block_reason = is_blocked(
+                                    _blocked, _block_reason = _check_blocked(
                                         async_response.status_code, html)
 
                                 _crawl_stats["proxies_used"].append({
@@ -572,7 +590,9 @@ class AsyncWebCrawler:
                     if _fallback_fn and not _done and not _is_raw_url:
                         _needs_fallback = (
                             crawl_result is None  # All proxies threw exceptions
-                            or is_blocked(crawl_result.status_code, crawl_result.html or "")[0]
+                            or _check_blocked(
+                                crawl_result.status_code, crawl_result.html or ""
+                            )[0]
                         )
                         if _needs_fallback:
                             self.logger.warning(
@@ -645,7 +665,7 @@ class AsyncWebCrawler:
                         _has_download = bool(getattr(crawl_result, "downloaded_files", None))
                         _placeholder = bool(getattr(async_response, "placeholder_html", False))
                         if not _fallback_succeeded and not _is_raw_url and not _has_download and not _placeholder:
-                            _blocked, _block_reason = is_blocked(
+                            _blocked, _block_reason = _check_blocked(
                                 crawl_result.status_code, crawl_result.html or "")
                             if _blocked:
                                 crawl_result.success = False
