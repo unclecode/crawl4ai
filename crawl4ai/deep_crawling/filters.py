@@ -1,11 +1,13 @@
 from abc import ABC, abstractmethod
-from typing import List, Pattern, Set, Union
+from typing import List, Optional, Pattern, Set, Union
 from urllib.parse import urlparse
 from array import array
 import re
 import logging
 from functools import lru_cache
 import fnmatch
+import ipaddress
+import socket
 from dataclasses import dataclass
 import weakref
 import math
@@ -262,6 +264,10 @@ class ContentTypeFilter(URLFilter):
 
     __slots__ = ("allowed_types", "_ext_map", "_check_extension")
 
+    @property
+    def check_extension(self) -> bool:
+        return self._check_extension
+
     # Fast extension to mime type mapping
     _MIME_MAP = {
         # Text Formats
@@ -432,6 +438,18 @@ class DomainFilter(URLFilter):
 
     __slots__ = ("_allowed_domains", "_blocked_domains", "_domain_cache")
 
+    # Constructor arguments, read back by to_serializable_dict() so the object
+    # survives CrawlerRunConfig.dump()/load().
+    @property
+    def allowed_domains(self) -> Optional[List[str]]:
+        if self._allowed_domains is None:
+            return None
+        return sorted(self._allowed_domains)
+
+    @property
+    def blocked_domains(self) -> Optional[List[str]]:
+        return sorted(self._blocked_domains) or None
+
     def __init__(
         self,
         allowed_domains: Union[str, List[str]] = None,
@@ -453,8 +471,25 @@ class DomainFilter(URLFilter):
 
     @staticmethod
     def _normalize_domain(domain: str) -> str:
-        """Lowercase a domain and strip a trailing dot"""
-        return domain.lower().rstrip(".")
+        """Spell a host the way Chromium does, so a filter entry and a URL host
+        compare equal: lowercase, no trailing dot, IDNA for non-ASCII names,
+        and dotted-quad IPv4 whatever form it came in (octal, hex, one number,
+        IPv4-mapped IPv6)."""
+        host = domain.lower().rstrip(".")
+        if not host.isascii():
+            try:
+                host = host.encode("idna").decode("ascii").rstrip(".")
+            except UnicodeError:
+                return ""
+        try:
+            ip = ipaddress.ip_address(host.strip("[]"))
+            return str(ip.ipv4_mapped or ip) if ip.version == 6 else str(ip)
+        except ValueError:
+            pass
+        try:
+            return socket.inet_ntoa(socket.inet_aton(host))
+        except OSError:
+            return host
 
     @classmethod
     def _normalize_domains(cls, domains: Union[str, List[str]]) -> Set[str]:
@@ -471,12 +506,17 @@ class DomainFilter(URLFilter):
     @staticmethod
     @lru_cache(maxsize=10000)
     def _extract_domain(url: str) -> str:
-        """Extract the host from a URL, dropping userinfo/port and trailing dot"""
+        """Extract the host Chromium would open, dropping userinfo and port.
+        Only http(s): Chromium treats "\\" as "/" there, so it is replaced
+        before urlparse, which would otherwise read "a.com\\@b.com" as b.com."""
+        scheme, sep, rest = url.strip().partition(":")
+        if scheme.lower() not in ("http", "https"):
+            return ""
         try:
-            host = urlparse(url).hostname
+            host = urlparse(scheme + sep + rest.replace("\\", "/")).hostname
         except ValueError:
             return ""
-        return host.rstrip(".") if host else ""
+        return DomainFilter._normalize_domain(host) if host else ""
 
     def apply(self, url: str) -> bool:
         """Optimized domain checking with early returns"""

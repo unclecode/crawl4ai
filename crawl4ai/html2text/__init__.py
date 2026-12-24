@@ -29,6 +29,10 @@ from .utils import (
 
 __version__ = (2024, 2, 26)
 
+_VOID_TAGS = frozenset(
+    "area base br col embed hr img input link meta param source track wbr".split()
+)
+
 
 # TODO:
 # Support decoded entities with UNIFIABLE.
@@ -547,6 +551,11 @@ class HTML2Text(html.parser.HTMLParser):
                         if self.inline_links:
                             self.p_p = 0
                             title = a.get("title") or ""
+                            # Character references keep literal quotes inside the quoted
+                            # Markdown title. Escape ampersands first to preserve entities
+                            # that were literal text in the HTML attribute.
+                            if '"' in title:
+                                title = title.replace("&", "&amp;").replace('"', "&quot;")
                             title = escape_md(title)
                             link_url(self, a["href"], title)
                         else:
@@ -891,7 +900,10 @@ class HTML2Text(html.parser.HTMLParser):
                             + urlparse.urljoin(self.baseurl, link.attrs["href"])
                         )
                         if "title" in link.attrs and link.attrs["title"] is not None:
-                            self.out(" (" + link.attrs["title"] + ")")
+                            # Keep decoded titles inside a single reference definition.
+                            title = escape_md(link.attrs["title"]).replace("&", "&amp;")
+                            title = title.replace("\r", "&#13;").replace("\n", "&#10;")
+                            self.out(" (" + title + ")")
                         self.out("\n")
                     else:
                         newa.append(link)
@@ -990,11 +1002,12 @@ class HTML2Text(html.parser.HTMLParser):
 
         :rtype: int
         """
-        nest_count = 0
-        if "margin-left" in style:
-            nest_count = int(style["margin-left"][:-2]) // self.google_list_indent
-
-        return nest_count
+        margin = style.get("margin-left", "")
+        match = re.fullmatch(r"\+?([0-9]+)(?:\.[0-9]+)?[a-zA-Z]{2}", margin)
+        if match is None:
+            return 0
+        # A fractional remainder cannot add a level at an integer indent width.
+        return int(match.group(1)) // self.google_list_indent
 
     def optwrap(self, text: str) -> str:
         """
@@ -1028,12 +1041,16 @@ class HTML2Text(html.parser.HTMLParser):
                         # blockquote continuation: add the greater than symbol
                         # to the new lines
                         indent = "> "
-                    wrapped = wrap(
-                        para,
-                        self.body_width,
-                        break_long_words=False,
-                        subsequent_indent=indent,
-                    )
+                    # A wrapped title can start a new Markdown block.
+                    if not self.inline_links and re.match(r"   \[\d+\]: ", para):
+                        wrapped = [para]
+                    else:
+                        wrapped = wrap(
+                            para,
+                            self.body_width,
+                            break_long_words=False,
+                            subsequent_indent=indent,
+                        )
                     result += "\n".join(wrapped)
                     if para.endswith("  "):
                         result += "  \n"
@@ -1103,11 +1120,32 @@ class CustomHTML2Text(HTML2Text):
             else:
                 setattr(self, key, value)
 
+    def close(self):
+        super().close()
+        # A preserved tag that never got its end tag (an implicitly closed
+        # <p> or <li>, or cut-off HTML) still holds the rest of the document.
+        # Write it out as raw HTML rather than lose it.
+        if self.preserve_depth > 0:
+            self.o("\n" + "".join(self.preserved_content) + "\n")
+            self.preserve_depth = 0
+            self.preserved_content = []
+            self.current_preserved_tag = None
+
     def handle_tag(self, tag, attrs, start):
         # Let the parent class handle <base> (it updates the base URL for
         # relative links). Must run before preserved tags since <base> is in <head>
         if tag == "base" and start:
             return super().handle_tag(tag, attrs, start)
+
+        # A void element has no closing tag to finish a preserved block.
+        if tag in _VOID_TAGS and (tag in self.preserve_tags or self.preserve_depth > 0):
+            if start:
+                markup = self.get_starttag_text()
+                if self.preserve_depth:
+                    self.preserved_content.append(markup)
+                else:
+                    self.o("\n" + markup + "\n")
+            return
 
         # Handle preserved tags
         if tag in self.preserve_tags:

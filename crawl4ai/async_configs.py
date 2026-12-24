@@ -7,7 +7,6 @@ from urllib.parse import unquote
 import requests
 from .config import (
     DEFAULT_PROVIDER,
-    DEFAULT_PROVIDER_API_KEY,
     MIN_WORD_THRESHOLD,
     IMAGE_DESCRIPTION_MIN_WORD_THRESHOLD,
     PROVIDER_MODELS,
@@ -338,6 +337,8 @@ _DEFAULT_MAX_TIMEOUT_MS = 60_000
 _MAX_SCROLL_STEPS = 1000
 _MAX_DELAY_SECONDS = 60  # ceiling for the untrusted delay fields (_delay_defaults below)
 _MAX_VIEWPORT = 4000
+_MIN_DEVICE_SCALE_FACTOR = 0.1
+_MAX_DEVICE_SCALE_FACTOR = 4
 _MAX_PDF_BYTES = 100 * 1024 * 1024
 _MAX_PDF_PAGES = 2000
 _MAX_PDF_SECONDS = 300
@@ -531,9 +532,27 @@ def _clamp_untrusted(type_name: str, params: dict) -> dict:
             if not wait_for.startswith("css:"):
                 params["wait_for"] = "css:" + wait_for
     elif type_name == "BrowserConfig":
-        for f in ("viewport_width", "viewport_height"):
-            if isinstance(params.get(f), int):
-                params[f] = max(1, min(params[f], _MAX_VIEWPORT))
+        # BrowserConfig.__init__ lets the viewport dict override the two
+        # scalars, so fold it into them here and clamp once.
+        viewport = params.pop("viewport", None)
+        if isinstance(viewport, dict) and viewport.get("type") == "dict":
+            viewport = viewport.get("value")
+        if isinstance(viewport, dict):
+            params["viewport_width"] = viewport.get("width", 1080)
+            params["viewport_height"] = viewport.get("height", 600)
+        for f, low, high in (
+            ("viewport_width", 1, _MAX_VIEWPORT),
+            ("viewport_height", 1, _MAX_VIEWPORT),
+            ("device_scale_factor", _MIN_DEVICE_SCALE_FACTOR, _MAX_DEVICE_SCALE_FACTOR),
+        ):
+            if f not in params:
+                continue
+            v = params[f]
+            if isinstance(v, bool) or not isinstance(v, (int, float)):
+                del params[f]  # the default applies
+                continue
+            v = max(low, min(v, high))
+            params[f] = v if f == "device_scale_factor" else int(v)
         # Every other mode is a managed browser, whose shared default context
         # would put callers' cookies and storage in one place.
         if "browser_mode" in params and params["browser_mode"] != "dedicated":
@@ -569,6 +588,13 @@ def _clamp_untrusted(type_name: str, params: dict) -> dict:
                 f"schema fields of type 'regex' are not permitted on {type_name} "
                 "from an untrusted request"
             )
+    elif type_name == "RegexExtractionStrategy" and "pattern" in params:
+        # __init__ ANDs it with each built-in flag; anything but an int is a 500.
+        p = params["pattern"]
+        if not isinstance(p, int) or isinstance(p, bool):
+            raise UntrustedConfigError(
+                f"RegexExtractionStrategy pattern must be an int, got {type(p).__name__}"
+            )
     elif type_name == "LinkPreviewConfig":
         # Also no field allowlist, and each link is a separate outbound fetch:
         # unclamped, one request body can order millions of them at any
@@ -581,6 +607,15 @@ def _clamp_untrusted(type_name: str, params: dict) -> dict:
             if f in params:
                 v = params[f]
                 params[f] = cap if not isinstance(v, int) or v <= 0 else min(v, cap)
+    elif type_name == "VirtualScrollConfig":
+        # No field allowlist either, and the scroll loop sleeps
+        # scroll_count * wait_after_scroll with a page held.
+        if "scroll_count" in params:
+            v = params["scroll_count"]
+            ok = isinstance(v, int) and not isinstance(v, bool) and v >= 0
+            params["scroll_count"] = min(v, _MAX_SCROLL_STEPS) if ok else _MAX_SCROLL_STEPS
+        if "wait_after_scroll" in params:
+            params["wait_after_scroll"] = _cap_delay(params["wait_after_scroll"], 0.5)
     elif type_name == "DefaultMarkdownGenerator" and "options" in params:
         options = params["options"]
         # SDK clients send the dict wrapped: {"type": "dict", "value": {...}}
@@ -657,8 +692,18 @@ def to_serializable_dict(obj: Any, ignore_default_value : bool = False):
             return None
 
         # Get constructor signature
-        sig = inspect.signature(obj.__class__.__init__)
-        params = sig.parameters
+        # *args/**kwargs-only __init__ (DFSDeepCrawlStrategy): use the nearest parent with named params.
+        for klass in obj.__class__.__mro__:
+            if klass.__init__ is object.__init__:
+                continue
+            params = inspect.signature(klass.__init__).parameters
+            if any(
+                name != "self" and p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD)
+                for name, p in params.items()
+            ):
+                break
+        else:
+            params = inspect.signature(obj.__class__.__init__).parameters
 
         # Get current values
         current_values = {}
@@ -671,7 +716,11 @@ def to_serializable_dict(obj: Any, ignore_default_value : bool = False):
             # Only include if different from default, considering empty values
             if not (is_empty_value(value) and is_empty_value(param.default)):
                 if value != param.default and not ignore_default_value:
-                    current_values[name] = to_serializable_dict(value)
+                    serialized = to_serializable_dict(value)
+                    # Skip fields that could not be serialized; the server rejects e.g. "logger": null.
+                    if serialized is None and value is not None:
+                        continue
+                    current_values[name] = serialized
         
         # Don't serialize private __slots__ - they're internal implementation details
         # not constructor parameters. This was causing URLPatternFilter to fail
@@ -905,6 +954,7 @@ class ProxyConfig:
 
         Supported formats:
         - 'http://username:password@ip:port'
+        - 'http://username@ip:port'
         - 'http://ip:port'
         - 'socks5://ip:port'
         - 'ip:port:username:password'
@@ -913,15 +963,15 @@ class ProxyConfig:
         s = (proxy_str or "").strip()
         # URL with credentials
         if "@" in s and "://" in s:
-            auth_part, server_part = s.split("@", 1)
+            # The host follows the last "@": a password may itself contain "@"
+            auth_part, server_part = s.rsplit("@", 1)
             protocol, credentials = auth_part.split("://", 1)
-            if ":" in credentials:
-                username, password = credentials.split(":", 1)
-                return ProxyConfig(
-                    server=f"{protocol}://{server_part}",
-                    username=unquote(username),
-                    password=unquote(password),
-                )
+            username, sep, password = credentials.partition(":")
+            return ProxyConfig(
+                server=f"{protocol}://{server_part}",
+                username=unquote(username),
+                password=unquote(password) if sep else None,
+            )
         # URL without credentials (keep scheme)
         if "://" in s and "@" not in s:
             return ProxyConfig(server=s)
@@ -1220,13 +1270,11 @@ class BrowserConfig:
         self.memory_saving_mode = memory_saving_mode
         self.max_pages_before_recycle = max_pages_before_recycle
 
-        fa_user_agenr_generator = ValidUAGenerator()
+        # Only random mode needs the fake-useragent data.
         if self.user_agent_mode == "random":
-            self.user_agent = fa_user_agenr_generator.generate(
+            self.user_agent = ValidUAGenerator().generate(
                 **(self.user_agent_generator_config or {})
             )
-        else:
-            pass
 
         self.browser_hint = UAGen.generate_client_hints(self.user_agent)
         if self.browser_hint:
@@ -2625,10 +2673,11 @@ class LLMConfig:
                     (prefix for prefix in prefixes if provider.startswith(prefix)),
                     None,
                 )
-                self.api_token = PROVIDER_MODELS_PREFIXES.get(selected_prefix)                    
+                self.api_token = PROVIDER_MODELS_PREFIXES.get(selected_prefix)
             else:
-                self.provider = DEFAULT_PROVIDER
-                self.api_token = os.getenv(DEFAULT_PROVIDER_API_KEY)
+                # Unknown prefix: keep the provider and let LiteLLM read its
+                # own env var, instead of swapping in OpenAI (#2675)
+                self.api_token = None
         self.base_url = base_url
         self.temperature = temperature
         self.max_tokens = max_tokens

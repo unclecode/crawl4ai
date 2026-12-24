@@ -57,25 +57,6 @@ class CrawlerStrategy(ABC):
         pass
 
 
-class CloudCrawlerStrategy(CrawlerStrategy):
-    def __init__(self, use_cached_html=False):
-        super().__init__()
-        self.use_cached_html = use_cached_html
-
-    def crawl(self, url: str) -> str:
-        data = {
-            "urls": [url],
-            "include_raw_html": True,
-            "forced": True,
-            "extract_blocks": False,
-        }
-
-        response = requests.post("http://crawl4ai.uccode.io/crawl", json=data)
-        response = response.json()
-        html = response["results"][0]["html"]
-        return sanitize_input_encode(html)
-
-
 class LocalSeleniumCrawlerStrategy(CrawlerStrategy):
     def __init__(self, use_cached_html=False, js_code=None, **kwargs):
         super().__init__()
