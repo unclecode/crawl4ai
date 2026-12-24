@@ -236,47 +236,47 @@ def merge_chunks(
     Returns:
         List of merged document chunks as strings, each not exceeding the target token size.
     """
-    # Pre-tokenize all docs and store token counts
+    if target_size <= 0:
+        raise ValueError("target_size must be positive")
+    if word_token_ratio <= 0:
+        raise ValueError("word_token_ratio must be positive")
+    if overlap < 0:
+        raise ValueError("overlap must not be negative")
+
     splitter = splitter or str.split
-    token_counts = array('I')
     all_tokens: List[List[str]] = []
-    total_tokens = 0
-    
     for doc in docs:
         tokens = splitter(doc)
-        count = int(len(tokens) * word_token_ratio)
-        if count:  # Skip empty docs
-            token_counts.append(count)
+        if tokens:  # Skip empty docs
             all_tokens.append(tokens)
-            total_tokens += count
-    
-    if not total_tokens:
+
+    if not all_tokens:
         return []
 
-    # Pre-allocate chunks
-    num_chunks = max(1, (total_tokens + target_size - 1) // target_size)
-    chunks: List[List[str]] = [[] for _ in range(num_chunks)]
-    
-    curr_chunk = 0
-    curr_size = 0
-    
-    # Distribute tokens
-    for tokens in chain.from_iterable(all_tokens):
-        if curr_size >= target_size and curr_chunk < num_chunks - 1:
-            if overlap > 0:
-                overlap_tokens = chunks[curr_chunk][-overlap:]
-                curr_chunk += 1
-                chunks[curr_chunk].extend(overlap_tokens)
-                curr_size = len(overlap_tokens)
-            else:
-                curr_chunk += 1
-                curr_size = 0
-                
-        chunks[curr_chunk].append(tokens)
-        curr_size += 1
+    # target_size and overlap are token budgets, while the splitter yields
+    # words. Convert both budgets to words with the same ratio used to
+    # estimate token counts; counting one word as one token here made every
+    # chunk exceed the target by roughly word_token_ratio (e.g. ~2662
+    # estimated tokens for the default 2048-token threshold at a ratio of
+    # 1.3). At least one word per chunk, even if a single word is estimated
+    # to cost more than the whole budget.
+    max_words = max(1, int(target_size / word_token_ratio))
+    # Cap the overlap below a full chunk so each new chunk can still take
+    # at least one new word and stays within the budget.
+    overlap_words = min(int(overlap / word_token_ratio), max_words - 1)
+
+    chunks: List[List[str]] = []
+    current: List[str] = []
+    for token in chain.from_iterable(all_tokens):
+        if len(current) >= max_words:
+            chunks.append(current)
+            current = current[-overlap_words:] if overlap_words > 0 else []
+        current.append(token)
+    if current:
+        chunks.append(current)
 
     # Return only non-empty chunks
-    return [' '.join(chunk) for chunk in chunks if chunk]
+    return [" ".join(chunk) for chunk in chunks if chunk]
 
 
 class VersionManager:
