@@ -567,6 +567,9 @@ class BM25ContentFilter(RelevantContentFilter):
             tokenized_corpus = [_clean_bm25_tokens(doc) for doc in raw_corpus]
             tokenized_query = _clean_bm25_tokens(raw_query)
 
+        if not any(tokenized_corpus):
+            return []
+
         bm25 = BM25Okapi(tokenized_corpus)
         scores = bm25.get_scores(tokenized_query)
 
