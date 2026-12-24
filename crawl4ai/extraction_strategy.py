@@ -2608,7 +2608,7 @@ class RegexExtractionStrategy(ExtractionStrategy):
     # ------------------------------------------------------------------ #
     DEFAULT_PATTERNS: Dict[str, str] = {
         # Communication
-        "email":           r"[\w.+-]+@[\w-]+\.[\w.-]+",
+        "email":           r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+",
         "phone_intl":      r"\+?\d[\d .()-]{7,}\d",
         "phone_us":        r"\(?\d{3}\)?[ -. ]?\d{3}[ -. ]?\d{4}",
         # Web
