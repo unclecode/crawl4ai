@@ -437,6 +437,139 @@ async def test_overlay_removal_on_csp_sandbox_page():
 
 
 # ---------------------------------------------------------------------------
+# Invisible text
+# ---------------------------------------------------------------------------
+
+INVISIBLE_TEXT_PAGE = """raw:<html><head><style>
+.closed { display: none } .open .closed { display: block } .tiny { font-size: 0 }
+.fade { opacity: 0; transition: opacity 1s }
+.reader { position: absolute; width: 1px; height: 1px; overflow: hidden }
+</style></head><body>
+<h1>Coffee machine</h1>
+<p>Price: $499 <span style="visibility: hidden">HIDDEN-visibility <b style="visibility: visible">in stock</b></span></p>
+<p class="closed">HIDDEN-display <a href="/deals">HIDDEN-link</a></p>
+<div style="opacity: 0"><p>HIDDEN-opacity</p></div>
+<p class="tiny">HIDDEN-size</p>
+<p class="reader">HIDDEN-clipped</p>
+<div style="height: 0; overflow: hidden"><p>HIDDEN-height</p></div>
+<p style="position: absolute; left: -9999px">HIDDEN-position</p>
+<p class="fade">Fades in on scroll</p>
+<select><option>Black</option><option>Silver</option></select>
+<select style="display: none"><option>HIDDEN-choice</option></select>
+<template><p>HIDDEN-template</p></template>
+<details><summary>Shipping</summary><p>Two days</p></details>
+<p style="display: contents">Free returns</p>
+</body></html>"""
+
+
+@pytest.mark.asyncio
+async def test_remove_invisible_text():
+    """Text nobody can see is left out; everything a person can see or open stays."""
+    async with AsyncWebCrawler(
+        config=BrowserConfig(headless=True, verbose=False)
+    ) as crawler:
+        plain = await crawler.arun(
+            url=INVISIBLE_TEXT_PAGE,
+            config=CrawlerRunConfig(
+                process_in_browser=True, cache_mode=CacheMode.BYPASS, verbose=False
+            ),
+        )
+        clean = await crawler.arun(
+            url=INVISIBLE_TEXT_PAGE,
+            config=CrawlerRunConfig(
+                remove_invisible_text=True, cache_mode=CacheMode.BYPASS, verbose=False
+            ),
+        )
+    assert plain.success and clean.success, clean.error_message
+    assert plain.html.count("HIDDEN-") == 10, "Nothing should be removed by default"
+    assert "HIDDEN-" not in clean.html
+    assert "HIDDEN-" not in clean.markdown.raw_markdown
+    for text in (
+        "Coffee machine",
+        "$499",
+        "in stock",
+        "Fades in on scroll",
+        "Silver",
+        "Two days",
+        "Free returns",
+    ):
+        assert text in clean.html, f"{text!r} can be seen or opened, so it should stay"
+    assert 'href="/deals"' in clean.html, "Only text should be removed, not links"
+
+
+@pytest.mark.asyncio
+async def test_remove_invisible_text_keeps_the_session_page_intact():
+    """Text that is hidden in one step of a session can still be shown in the next."""
+    options = dict(
+        session_id="invisible-text", cache_mode=CacheMode.BYPASS, verbose=False
+    )
+    async with AsyncWebCrawler(
+        config=BrowserConfig(headless=True, verbose=False)
+    ) as crawler:
+        first = await crawler.arun(
+            url=INVISIBLE_TEXT_PAGE,
+            config=CrawlerRunConfig(remove_invisible_text=True, **options),
+        )
+        second = await crawler.arun(
+            url=INVISIBLE_TEXT_PAGE,
+            config=CrawlerRunConfig(
+                remove_invisible_text=True,
+                js_only=True,
+                js_code="document.body.className = 'open'",
+                **options,
+            ),
+        )
+    assert first.success and second.success, second.error_message
+    assert "HIDDEN-display" not in first.html
+    assert "HIDDEN-display" in second.html, "The opened text should be captured"
+    assert "HIDDEN-size" not in second.html
+
+
+@pytest.mark.asyncio
+async def test_remove_invisible_text_with_other_captures():
+    """The shadow DOM and css_selector captures leave invisible text out too."""
+    page = """raw:<html><body><div id="host"></div><p class="a">Seen <i style="display: none">HIDDEN-a</i></p><script>
+    document.getElementById("host").attachShadow({mode: "open"}).innerHTML =
+        "<p>Shadow text</p><p style='display: none'>HIDDEN-shadow</p>";</script></body></html>"""
+    options = dict(
+        remove_invisible_text=True, cache_mode=CacheMode.BYPASS, verbose=False
+    )
+    async with AsyncWebCrawler(
+        config=BrowserConfig(headless=True, verbose=False)
+    ) as crawler:
+        shadow = await crawler.arun(
+            url=page, config=CrawlerRunConfig(flatten_shadow_dom=True, **options)
+        )
+        selected = await crawler.arun(
+            url=page, config=CrawlerRunConfig(css_selector=".a", **options)
+        )
+    assert "Shadow text" in shadow.html and "Seen" in shadow.html
+    assert '<p style="display: none">HIDDEN-shadow' not in shadow.html
+    assert "HIDDEN-a" not in shadow.html
+    assert "Seen" in selected.html and "HIDDEN-" not in selected.html
+
+
+@pytest.mark.asyncio
+async def test_remove_invisible_text_leaves_a_hidden_body_alone():
+    """Some sites hide the whole body until their scripts are ready: that is not hidden text."""
+    config = CrawlerRunConfig(
+        remove_invisible_text=True,
+        body_visibility_timeout=300,
+        cache_mode=CacheMode.BYPASS,
+        verbose=False,
+    )
+    async with AsyncWebCrawler(
+        config=BrowserConfig(headless=True, verbose=False)
+    ) as crawler:
+        for style in ("opacity: 0", "visibility: hidden"):
+            page = f'raw:<html><body style="{style}"><p>Still loading</p></body></html>'
+            result = await crawler.arun(url=page, config=config)
+            assert (
+                "Still loading" in result.html
+            ), f"Text was lost on a page with body {{{style}}}"
+
+
+# ---------------------------------------------------------------------------
 # Stealth mode
 # ---------------------------------------------------------------------------
 

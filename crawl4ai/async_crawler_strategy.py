@@ -495,6 +495,7 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
                 config.scan_full_page or
                 config.remove_overlay_elements or
                 config.remove_consent_popups or
+                config.remove_invisible_text or
                 config.simulate_user or
                 config.magic or
                 config.process_iframes or
@@ -1115,6 +1116,10 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
             if config.remove_overlay_elements:
                 await self.remove_overlay_elements(page)
 
+            # Blank text nobody can see. Last, so it judges the page as it is captured
+            if config.remove_invisible_text:
+                await self.remove_invisible_text(page)
+
             # --- Phase 5: HTML capture ---
 
             if config.flatten_shadow_dom:
@@ -1153,6 +1158,9 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
                     raise RuntimeError(f"Failed to extract HTML content: {str(e)}")
             else:
                 html = await page.content()
+
+            if config.remove_invisible_text:
+                await self.restore_invisible_text(page)
 
             await self.execute_hook(
                 "before_return_html", page=page, html=html, context=context, config=config
@@ -1747,6 +1755,50 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
         except Exception as e:
             self.logger.warning(
                 message="Failed to remove consent popups: {error}",
+                tag="SCRAPE",
+                params={"error": str(e)},
+            )
+
+    async def remove_invisible_text(self, page: Page) -> None:
+        """
+        Blanks the text that a person looking at the page cannot see: noise such as
+        closed menus, and text that is hidden to mislead crawlers and LLMs.
+
+        Call restore_invisible_text() after the HTML is captured, so that a page kept
+        open in a session can still show this text later.
+
+        Args:
+            page (Page): The Playwright page instance
+        """
+        try:
+            await self.adapter.evaluate(
+                page, f"({load_js_script('remove_invisible_text')})()"
+            )
+        except Exception as e:
+            self.logger.warning(
+                message="Failed to remove invisible text: {error}",
+                tag="SCRAPE",
+                params={"error": str(e)},
+            )
+
+    async def restore_invisible_text(self, page: Page) -> None:
+        """
+        Puts back the text that remove_invisible_text() blanked.
+
+        Args:
+            page (Page): The Playwright page instance
+        """
+        try:
+            await self.adapter.evaluate(
+                page,
+                """() => {
+                    (window.__crawl4aiInvisibleText || []).forEach(([node, text]) => { node.data = text; });
+                    delete window.__crawl4aiInvisibleText;
+                }""",
+            )
+        except Exception as e:
+            self.logger.warning(
+                message="Failed to restore invisible text: {error}",
                 tag="SCRAPE",
                 params={"error": str(e)},
             )
