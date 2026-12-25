@@ -56,6 +56,13 @@ class AsyncCrawlerStrategy(ABC):
     async def crawl(self, url: str, **kwargs) -> AsyncCrawlResponse:
         pass  # 4 + 3
 
+    def update_user_agent(self, user_agent: str) -> None:
+        """
+        Called by AsyncWebCrawler before each crawl whose CrawlerRunConfig sets
+        user_agent. Does nothing by default; crawl() can also read
+        config.user_agent directly.
+        """
+
 class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
     """
     Crawler strategy using Playwright.
@@ -2896,6 +2903,13 @@ class AsyncHTTPCrawlerStrategy(AsyncCrawlerStrategy):
             headers = dict(self._BASE_HEADERS)
             if self.browser_config.headers:
                 headers.update(self.browser_config.headers)
+            if config.user_agent:
+                # Header names are case-insensitive: a "user-agent" key left in
+                # place would override this one.
+                headers = {
+                    k: v for k, v in headers.items() if k.lower() != "user-agent"
+                }
+                headers["User-Agent"] = config.user_agent
 
             request_kwargs = {
                 'timeout': timeout,
