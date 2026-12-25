@@ -100,6 +100,7 @@ def attach_mcp(
 
     # tools: Dict[str, Callable] = {}
     tools: Dict[str, Tuple[Callable, Callable]] = {}
+    tool_routes: dict[str, Route] = {}
     resources: Dict[str, Callable] = {}
     templates: Dict[str, Callable] = {}
 
@@ -117,6 +118,7 @@ def attach_mcp(
         if kind == "tool":
             proxy = _make_http_proxy(base_url, route, timeout=timeout)
             tools[key] = (proxy, fn)
+            tool_routes[key] = route
             continue
         if kind == "resource":
             resources[key] = fn
@@ -124,8 +126,31 @@ def attach_mcp(
             templates[key] = fn
 
     # helpers for JSON‑Schema
-    def _schema(model: type[BaseModel] | None) -> dict:
-        return {"type": "object"} if model is None else model.model_json_schema()
+    def _schema(model: type[BaseModel] | None, route: Route | None = None) -> dict:
+        if model is not None:
+            return model.model_json_schema()
+        properties: dict[str, Any] = {}
+        required: list[str] = []
+        if route is not None:
+            openapi = app.openapi()
+            method = next(iter(route.methods - {"HEAD", "OPTIONS"})).lower()
+            path_item = openapi["paths"][route.path]
+            params = list(path_item.get("parameters", [])) + list(
+                path_item.get(method, {}).get("parameters", [])
+            )
+            for p in params:
+                if "$ref" in p:
+                    p = openapi["components"]["parameters"][p["$ref"].rsplit("/", 1)[-1]]
+                # Only arguments the HTTP proxy forwards (query/path), not auth headers.
+                if p.get("in") not in ("query", "path"):
+                    continue
+                properties[p["name"]] = p["schema"]
+                if p.get("required"):
+                    required.append(p["name"])
+        schema: dict[str, Any] = {"type": "object", "properties": properties}
+        if required:
+            schema["required"] = required
+        return schema
 
     def _body_model(fn: Callable) -> type[BaseModel] | None:
         for p in inspect.signature(fn).parameters.values():
@@ -140,7 +165,7 @@ def attach_mcp(
         out = []
         for k, (proxy, orig_fn) in tools.items():
             desc   = getattr(orig_fn, "__mcp_description__", None) or inspect.getdoc(orig_fn) or ""
-            schema = getattr(orig_fn, "__mcp_schema__", None) or _schema(_body_model(orig_fn))
+            schema = getattr(orig_fn, "__mcp_schema__", None) or _schema(_body_model(orig_fn), tool_routes.get(k))
             out.append(
                 t.Tool(name=k, description=desc, inputSchema=schema)
             )
