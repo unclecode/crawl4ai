@@ -113,3 +113,27 @@ def test_protected_link_syntax_inside_code_remains_literal(literal, protect_link
     assert "⟨1⟩ https://example.com/one:" in result.references_markdown
     assert "⟨2⟩ https://example.com/two:" in result.references_markdown
     assert "path to a.md" not in result.references_markdown
+
+
+@pytest.mark.parametrize("target", ["//[broken", "ftp://[broken/file"])
+@pytest.mark.parametrize("inline", [True, False])
+def test_protection_preserves_malformed_urls_and_neighboring_links(target, inline):
+    generator = DefaultMarkdownGenerator(
+        options={"protect_links": True, "inline_links": inline}
+    )
+    result = generator.generate_markdown(
+        f'<p>Before <a href="{target}">Calendar</a> and <a href="guide">Guide</a>.</p>',
+        base_url=PAGE_URL,
+    )
+
+    assert not result._generation_failed
+    assert "Before" in result.raw_markdown
+    guide = "https://example.com/docs/guide"
+    if inline:
+        assert f"[Calendar](<{target}>)" in result.raw_markdown
+        assert f"[Guide](<{guide}>)" in result.raw_markdown
+        assert f"⟨1⟩ {target}: Calendar\n" in result.references_markdown
+        assert f"⟨2⟩ {guide}: Guide\n" in result.references_markdown
+    else:
+        assert f"[1]: <{target}>" in result.raw_markdown
+        assert f"[2]: <{guide}>" in result.raw_markdown

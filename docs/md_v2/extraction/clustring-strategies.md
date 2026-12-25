@@ -14,7 +14,7 @@ The Cosine Strategy:
 ## Basic Usage
 
 ```python
-from crawl4ai import CosineStrategy
+from crawl4ai import AsyncWebCrawler, CosineStrategy, CrawlerRunConfig
 
 strategy = CosineStrategy(
     semantic_filter="product reviews",    # Target content type
@@ -25,7 +25,7 @@ strategy = CosineStrategy(
 async with AsyncWebCrawler() as crawler:
     result = await crawler.arun(
         url="https://example.com/reviews",
-        extraction_strategy=strategy
+        config=CrawlerRunConfig(extraction_strategy=strategy)
     )
     
     content = result.extracted_content
@@ -101,7 +101,7 @@ strategy = CosineStrategy(
 
 result = await crawler.arun(
     url="https://example.com/blog/post",
-    extraction_strategy=strategy
+    config=CrawlerRunConfig(extraction_strategy=strategy)
 )
 ```
 
@@ -149,15 +149,14 @@ async def extract_pricing_features(url: str):
     async with AsyncWebCrawler() as crawler:
         result = await crawler.arun(
             url=url,
-            extraction_strategy=strategy
+            config=CrawlerRunConfig(extraction_strategy=strategy)
         )
         
         if result.success:
             content = json.loads(result.extracted_content)
             return {
                 'pricing_features': content,
-                'clusters': len(content),
-                'similarity_scores': [item['score'] for item in content]
+                'clusters': len(content)
             }
 ```
 
@@ -199,7 +198,7 @@ async def extract_pricing_features(url: str):
 try:
     result = await crawler.arun(
         url="https://example.com",
-        extraction_strategy=strategy
+        config=CrawlerRunConfig(extraction_strategy=strategy)
     )
     
     if result.success:

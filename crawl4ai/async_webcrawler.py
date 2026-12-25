@@ -1,4 +1,5 @@
 from .__version__ import __version__ as crawl4ai_version
+import inspect
 import os
 import re
 import sys
@@ -7,10 +8,10 @@ from pathlib import Path
 from typing import Optional, List
 import json
 import asyncio
-from urllib.parse import urljoin
 
 # from contextlib import nullcontext, asynccontextmanager
 from contextlib import asynccontextmanager
+from .html2text.utils import resolve_url
 from .models import (
     CrawlResult,
     MarkdownGenerationResult,
@@ -223,16 +224,7 @@ class AsyncWebCrawler:
         """
         Runs the crawler for a single source: URL (web, local file, or raw HTML).
 
-        Migration Guide:
-        Old way (deprecated):
-            result = await crawler.arun(
-                url="https://example.com",
-                word_count_threshold=200,
-                screenshot=True,
-                ...
-            )
-
-        New way (recommended):
+        Crawl parameters go in a CrawlerRunConfig:
             config = CrawlerRunConfig(
                 word_count_threshold=200,
                 screenshot=True,
@@ -243,7 +235,9 @@ class AsyncWebCrawler:
         Args:
             url: The URL to crawl (http://, https://, file://, or raw:)
             config: Configuration object controlling crawl behavior
-            [other parameters maintained for backwards compatibility]
+            **kwargs: Extra arguments for the scraping strategy. CrawlerRunConfig
+                parameters passed here are not applied; without a config, a warning
+                names them
 
         Returns:
             CrawlResultContainer: A single-result container that proxies
@@ -254,7 +248,21 @@ class AsyncWebCrawler:
         if not self.ready:
             await self.start()
 
-        config = config or CrawlerRunConfig()
+        if not config:
+            config = CrawlerRunConfig()
+            # kwargs never override the config
+            run_params = inspect.signature(CrawlerRunConfig).parameters
+            not_applied = sorted(kwargs.keys() & run_params.keys())
+            if not_applied:
+                self.logger.warning(
+                    message=(
+                        "arun() reads crawl parameters from "
+                        "config=CrawlerRunConfig(...) only. "
+                        f"Not applied: {', '.join(not_applied)}."
+                    ),
+                    tag="WARNING",
+                    force_verbose=True,
+                )
         if not isinstance(url, str) or not url:
             raise ValueError(
                 "Invalid URL, make sure the URL is a non-empty string")
@@ -417,6 +425,24 @@ class AsyncWebCrawler:
                     _original_proxy_config = config.proxy_config
                     _block_reason = ""
                     _done = False
+                    # is_blocked() gives the same verdict for the same status and
+                    # html. The retry loop, the fallback decision and the final
+                    # block check below often look at the same response, so keep
+                    # the last verdict and reuse it when the inputs are the same.
+                    _last_block_check = None  # (status_code, html, verdict)
+
+                    def _check_blocked(status_code, page_html):
+                        nonlocal _last_block_check
+                        if (
+                            _last_block_check is not None
+                            and _last_block_check[0] == status_code
+                            and _last_block_check[1] == page_html
+                        ):
+                            return _last_block_check[2]
+                        verdict = is_blocked(status_code, page_html)
+                        _last_block_check = (status_code, page_html, verdict)
+                        return verdict
+
                     crawl_result = None
                     _crawl_stats = {
                         "attempts": 0,
@@ -519,7 +545,7 @@ class AsyncWebCrawler:
                                     _blocked = False
                                     _block_reason = ""
                                 else:
-                                    _blocked, _block_reason = is_blocked(
+                                    _blocked, _block_reason = _check_blocked(
                                         async_response.status_code, html)
 
                                 _crawl_stats["proxies_used"].append({
@@ -564,7 +590,9 @@ class AsyncWebCrawler:
                     if _fallback_fn and not _done and not _is_raw_url:
                         _needs_fallback = (
                             crawl_result is None  # All proxies threw exceptions
-                            or is_blocked(crawl_result.status_code, crawl_result.html or "")[0]
+                            or _check_blocked(
+                                crawl_result.status_code, crawl_result.html or ""
+                            )[0]
                         )
                         if _needs_fallback:
                             self.logger.warning(
@@ -637,7 +665,7 @@ class AsyncWebCrawler:
                         _has_download = bool(getattr(crawl_result, "downloaded_files", None))
                         _placeholder = bool(getattr(async_response, "placeholder_html", False))
                         if not _fallback_succeeded and not _is_raw_url and not _has_download and not _placeholder:
-                            _blocked, _block_reason = is_blocked(
+                            _blocked, _block_reason = _check_blocked(
                                 crawl_result.status_code, crawl_result.html or "")
                             if _blocked:
                                 crawl_result.success = False
@@ -687,10 +715,19 @@ class AsyncWebCrawler:
 
                     # Update cache if appropriate. A cached row is replayed as a
                     # success, so failed or incomplete processing stays out.
+                    # Judge the FINAL response: status_code is the first
+                    # response of a redirect chain (302 -> 500 has status_code
+                    # 302); the final status is in redirected_status_code.
+                    final_status = (
+                        crawl_result.redirected_status_code
+                        if crawl_result.redirected_status_code is not None
+                        else crawl_result.status_code
+                    )
                     if (
                         cache_context.should_write()
                         and not bool(cached_result)
                         and crawl_result.success
+                        and (final_status is None or final_status < 500)
                         and crawl_result.markdown is not None
                         and not crawl_result._processing_failed
                     ):
@@ -893,7 +930,7 @@ class AsyncWebCrawler:
         # Skip it when the markdown input still has the tag: html2text applies
         # it itself, and applying a relative <base> twice doubles its path.
         if base_tag_match and not re.search(r'<base\s', markdown_input_html, re.IGNORECASE):
-            base_url = urljoin(base_url, base_tag_match.group(1))
+            base_url = resolve_url(base_url, base_tag_match.group(1), fallback=base_url)
 
         markdown_result: MarkdownGenerationResult = (
             markdown_generator.generate_markdown(
@@ -904,6 +941,13 @@ class AsyncWebCrawler:
         )
 
         processing_failed = getattr(markdown_result, "_generation_failed", False)
+        if processing_failed:
+            # The error text goes into the markdown; say so where it's seen
+            self.logger.warning(
+                message="Markdown generation failed for {url}: {error}",
+                tag="WARNING",
+                params={"url": _url, "error": getattr(markdown_result, "_generation_error", None)},
+            )
 
         # Log processing completion — reflect actual content outcome
         self.logger.url_status(

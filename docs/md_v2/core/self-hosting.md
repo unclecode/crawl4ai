@@ -13,15 +13,6 @@
 > answer with *connection reset* even though the container reports healthy.
 > Every quickstart below therefore starts by setting a token.
 
-!!! tip "Don't want to run the server?"
-    [Crawl4AI Cloud](https://crawl4ai.com/?ref=docs-selfhost) is the same engine, hosted: no Docker, no browsers, one key over HTTPS. Self-hosting stays fully supported. 1,000 free credits every month, no card. [Get a key →](https://crawl4ai.com/?ref=docs-selfhost)
-
-    ```bash
-    curl -X POST https://api.crawl4ai.com/scrape \
-      -H "Authorization: Bearer YOUR_KEY" -H "Content-Type: application/json" \
-      -d '{"url": "https://example.com", "format": "md"}'
-    ```
-
 **Take Control of Your Web Crawling Infrastructure**
 
 Self-hosting Crawl4AI gives you complete control over your web crawling and data extraction pipeline. Unlike cloud-based solutions, you own your data, infrastructure, and destiny.
@@ -89,13 +80,13 @@ Pull and run images directly from Docker Hub without building locally.
 
 #### 1. Pull the Image
 
-Our latest release is `0.9.2`. Images are built with multi-arch manifests, so Docker automatically pulls the correct version for your system.
+Our latest release is `0.9.7`. Images are built with multi-arch manifests, so Docker automatically pulls the correct version for your system.
 
 > 💡 **Note**: The `latest` tag points to the most recent stable version.
 
 ```bash
 # Pull the latest version
-docker pull unclecode/crawl4ai:0.9.2
+docker pull unclecode/crawl4ai:0.9.7
 
 # Or pull using the latest tag
 docker pull unclecode/crawl4ai:latest
@@ -162,6 +153,9 @@ export CRAWL4AI_API_TOKEN="$(openssl rand -hex 32)"
       unclecode/crawl4ai:latest
     ```
 
+    **Or skip the Docker setup.** No servers, browsers or proxies to run. First crawl in 30 seconds. [Get a free API key →](https://crawl4ai.com/signin/?ref=docs-selfhost-inline){ .c4s-box-btn data-c4s-ev="banner_inline_clicked" }
+    {: .c4s-box .c4s-box-stack }
+
 *   **With LLM support:**
     ```bash
     # Make sure .llm.env is in the current directory
@@ -202,7 +196,7 @@ docker stop crawl4ai && docker rm crawl4ai
 #### Docker Hub Versioning Explained
 
 *   **Image Name:** `unclecode/crawl4ai`
-*   **Tag Format:** `LIBRARY_VERSION[-SUFFIX]` (e.g., `0.9.2`)
+*   **Tag Format:** `LIBRARY_VERSION[-SUFFIX]` (e.g., `0.9.7`)
     *   `LIBRARY_VERSION`: The semantic version of the core `crawl4ai` Python library
     *   `SUFFIX`: Optional tag for release candidates (``) and revisions (`r1`)
 *   **`latest` Tag:** Points to the most recent stable version
@@ -1565,7 +1559,7 @@ payload = {
 
 - The list is used for one URL or many, on both `/crawl` and `/crawl/stream`.
 - When a list is sent, `crawler_config` is ignored. It is not a fallback: a URL that no entry matches comes back as a failed result (`No matching configuration found for URL: ...`), so end the list with a catch-all entry (`"url_matcher": "*"`).
-- The server's `crawler.base_config` defaults from `config.yml` are applied to each entry on both endpoints.
+- The server's `crawler.base_config` defaults from `config.yml` are applied to each entry on both endpoints (see `crawler.base_config` under the configuration file below).
 - A list that mixes `PDFContentScrapingStrategy` entries with other scraping strategies is refused with `400`, because one crawler serves every URL of a request.
 
 ---
@@ -2103,6 +2097,7 @@ security:
 
 # Crawler Configuration
 crawler:
+  base_config: {}  # defaults for crawl requests (see below)
   memory_threshold_percent: 95.0
   rate_limiter:
     base_delay: [1.0, 2.0] # Min/max delay between requests in seconds for dispatcher
@@ -2125,6 +2120,14 @@ observability:
 ```
 
 *(JWT Authentication section remains the same, just note the default port is now 11235 for requests)*
+
+`crawler.base_config` sets server defaults for the crawler config of `/crawl` and `/crawl/job`, and for each `crawler_configs` entry on `/crawl` and `/crawl/stream`. A single `crawler_config` on `/crawl/stream` (or on `/crawl` with `"stream": true`) does not use it. It is empty by default. For example, set `simulate_user: true` there to turn it on.
+
+- A value the request sends wins. A field the request does not send takes the server's value when that value has the same type as the field's default (`True`/`False`, whole number, decimal number or text; a whole number also fits a decimal field). Defaults that are an object, a list or an enum (`markdown_generator`, `excluded_tags`, `cache_mode`, ...) are kept.
+- A field that is `null` or `""` after the request is loaded, also because that is its default, takes the server's value, also one of another type. So use plain values only. Some `null`s become a default first: `"page_timeout": null` gives 60000, not the server's value.
+- `stream`, `deep_crawl_strategy` and the deprecated cache flags are never taken from `base_config`, and `fetch_ssl_certificate` is not added to a deep crawl. Requests cannot send server-only fields such as `simulate_user` (`400`).
+- Server values are used as they are: they are not checked like constructor arguments and not capped like request values.
+- Upgrade note: a `config.yml` copied from an earlier release has `simulate_user: true` under `base_config`. It has had no effect since 0.7.5; now it applies to `/crawl`, `/crawl/job` and each `crawler_configs` entry. Remove that line to keep the old behaviour.
 
 *(Configuration Tips and Best Practices remain the same)*
 
