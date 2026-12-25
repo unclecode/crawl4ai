@@ -110,7 +110,7 @@ When initializing `PDFContentScrapingStrategy`, you can configure its behavior u
     -   It first ensures the PDF is accessible locally (downloads it to a temporary file if `url` is remote).
     -   It then uses its internal PDF processor to extract text, metadata, and images (if configured).
     -   The extracted information is compiled into a `ScrapingResult` object:
-        -   `cleaned_html`: Contains an HTML-like representation of the PDF, where each page's content is often wrapped in a `<div>` with page number information.
+        -   `cleaned_html`: Contains an HTML-like representation of the PDF, where each page's content is often wrapped in a `<div>` with page number information. In paragraph text, a word broken at a line end loses its hyphen (`infor-` / `mation` becomes `information`). The hyphen is kept if the word has another one before it or appears hyphenated elsewhere on the page, or if a digit or capital follows. A compound such as `well-` / `known` that appears only once on the page therefore becomes `wellknown`.
         -   `media`: A dictionary where `media["images"]` will contain information about extracted images if `extract_images` was `True`.
         -   `links`: The URI link annotations found in the PDF, as `Link` items in `links.internal` (same domain as the PDF URL) and `links.external` (other domains, or every absolute link of a local PDF). Each target is listed once.
         -   `metadata`: A dictionary holding PDF metadata (e.g., title, author, num_pages).
