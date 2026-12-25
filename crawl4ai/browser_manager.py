@@ -246,7 +246,7 @@ class ManagedBrowser:
                             shlex.split(f"lsof -t -i:{self.debugging_port}"),
                             stderr=subprocess.DEVNULL,
                         )
-                        .decode()
+                        .decode("utf-8", errors="backslashreplace")
                         .strip()
                         .splitlines()
                     )
@@ -322,13 +322,24 @@ class ManagedBrowser:
             except subprocess.TimeoutExpired:
                 pass
                 
+            # Chromium may print in the console codepage (not UTF-8). Escape
+            # bytes that are not UTF-8, so the diagnostics never raise here or
+            # when a log stream in a legacy codec prints them.
             self.logger.error(
                 message="Browser process terminated during startup | Code: {code} | STDOUT: {stdout} | STDERR: {stderr}",
                 tag="ERROR",
                 params={
                     "code": self.browser_process.returncode,
-                    "stdout": stdout.decode() if stdout else "",
-                    "stderr": stderr.decode() if stderr else "",
+                    "stdout": (
+                        stdout.decode("utf-8", errors="backslashreplace")
+                        if stdout
+                        else ""
+                    ),
+                    "stderr": (
+                        stderr.decode("utf-8", errors="backslashreplace")
+                        if stderr
+                        else ""
+                    ),
                 },
             )
     
@@ -360,8 +371,12 @@ class ManagedBrowser:
                             tag="ERROR",
                             params={
                                 "code": self.browser_process.returncode,
-                                "stdout": stdout.decode(),
-                                "stderr": stderr.decode(),
+                                "stdout": stdout.decode(
+                                    "utf-8", errors="backslashreplace"
+                                ),
+                                "stderr": stderr.decode(
+                                    "utf-8", errors="backslashreplace"
+                                ),
                             },
                         )
                         await self.cleanup()
