@@ -969,33 +969,48 @@ class AsyncUrlSeeder:
             except Exception:
                 pass
 
+        # TTL-only cache hits do not need a sitemap request.
+        use_ttl_cache = (
+            not force
+            and not validate_lastmod
+            and _is_cache_valid(cache_path, cache_ttl_hours, False)
+        )
+
         # Step 1: Find sitemap URL and get lastmod (needed for validation)
         sitemap_url = None
         sitemap_lastmod = None
         sitemap_content = None
 
-        schemes = ('https', 'http')
-        for scheme in schemes:
-            for suffix in ("/sitemap.xml", "/sitemap_index.xml"):
-                sm = f"{scheme}://{host}{suffix}"
-                resolved = await self._resolve_head(sm)
-                if resolved:
-                    sitemap_url = resolved
-                    # Fetch sitemap content to get lastmod
-                    try:
-                        _, sitemap_content = await self._fetch_sitemap_body(sitemap_url)
-                        sitemap_lastmod = _parse_sitemap_lastmod(sitemap_content)
-                    except Exception:
-                        sitemap_content = None
+        if not use_ttl_cache:
+            for scheme in ("https", "http"):
+                for suffix in ("/sitemap.xml", "/sitemap_index.xml"):
+                    sm = f"{scheme}://{host}{suffix}"
+                    resolved = await self._resolve_head(sm)
+                    if resolved:
+                        sitemap_url = resolved
+                        # Fetch sitemap content to get lastmod
+                        try:
+                            _, sitemap_content = await self._fetch_sitemap_body(
+                                sitemap_url
+                            )
+                            sitemap_lastmod = _parse_sitemap_lastmod(sitemap_content)
+                        except Exception:
+                            sitemap_content = None
+                        break
+                if sitemap_url:
                     break
-            if sitemap_url:
-                break
 
         # Step 2: Check cache validity (skip if force=True)
         if not force and cache_path.exists():
-            if _is_cache_valid(cache_path, cache_ttl_hours, validate_lastmod, sitemap_lastmod):
-                self._log("info", "Loading sitemap URLs from valid cache: {p}",
-                          params={"p": str(cache_path)}, tag="URL_SEED")
+            if use_ttl_cache or _is_cache_valid(
+                cache_path, cache_ttl_hours, validate_lastmod, sitemap_lastmod
+            ):
+                self._log(
+                    "info",
+                    "Loading sitemap URLs from valid cache: {p}",
+                    params={"p": str(cache_path)},
+                    tag="URL_SEED",
+                )
                 cached_urls = _read_cache(cache_path)
                 for url in cached_urls:
                     if _match(url, pattern):
