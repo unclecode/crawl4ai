@@ -160,3 +160,23 @@ def test_invalid_span_attribute_counts_as_one():
     <tr><td colspan="-3">e</td><td>f</td></tr>
     </tbody></table>""")
     assert tables[0]["rows"] == [["a", "b"], ["c", "d"], ["e", "f"]]
+
+
+def test_header_colspan_is_clamped():
+    """The header row is untrusted too: colspan there feeds headers.extend()
+    and the padding of every body row, so it gets the same cap as the grid."""
+    limit = DefaultTableExtraction.COLSPAN_LIMIT
+    body = "<tr><td>a</td><td>b</td></tr><tr><td>c</td><td>d</td></tr>"
+    header = '<tr><th colspan="20000000">H</th><th>H2</th></tr>'
+    for html in (f"<table><thead>{header}</thead><tbody>{body}</tbody></table>",
+                 f"<table>{header}{body}</table>"):
+        data = DefaultTableExtraction().extract_table_data(lhtml.fromstring(html))
+        assert len(data["headers"]) == limit + 1
+        assert all(len(row) == limit + 1 for row in data["rows"])
+
+
+def test_invalid_header_colspan_counts_as_one():
+    html = """<table><thead><tr><th colspan="100%">A</th><th colspan="x">B</th></tr></thead>
+    <tbody><tr><td>a</td><td>b</td></tr></tbody></table>"""
+    data = DefaultTableExtraction().extract_table_data(lhtml.fromstring(html))
+    assert data["headers"] == ["A", "B"]

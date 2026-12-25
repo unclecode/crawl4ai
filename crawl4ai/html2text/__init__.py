@@ -1120,6 +1120,17 @@ class CustomHTML2Text(HTML2Text):
             else:
                 setattr(self, key, value)
 
+    def close(self):
+        super().close()
+        # A preserved tag that never got its end tag (an implicitly closed
+        # <p> or <li>, or cut-off HTML) still holds the rest of the document.
+        # Write it out as raw HTML rather than lose it.
+        if self.preserve_depth > 0:
+            self.o("\n" + "".join(self.preserved_content) + "\n")
+            self.preserve_depth = 0
+            self.preserved_content = []
+            self.current_preserved_tag = None
+
     def handle_tag(self, tag, attrs, start):
         # Let the parent class handle <base> (it updates the base URL for
         # relative links). Must run before preserved tags since <base> is in <head>

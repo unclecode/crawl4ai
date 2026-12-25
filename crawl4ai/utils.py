@@ -52,16 +52,29 @@ import inspect
 
 
 # Monkey patch to fix wildcard handling in urllib.robotparser.
-# Python 3.14 rewrote robotparser with native wildcard, '$' and RFC 9309
-# longest-match support, and its applies_to returns a match *length* used to
-# rank rules. Patching it there returns a bool, which collapses every wildcard
-# rule to the lowest priority and breaks Allow: overrides -- so only patch the
-# older implementation, which has no wildcard support at all.
+# Newer stdlib parsers (3.14, and 3.13 bugfix releases that got the backport,
+# e.g. 3.13.18) have native wildcard, '$' and RFC 9309 longest-match support,
+# and their applies_to returns a match *length* used to rank rules. Patching
+# those returns a bool, which collapses every wildcard rule to the lowest
+# priority and breaks Allow: overrides -- so only patch the older
+# implementation, which has no wildcard support at all. Check the parser
+# itself rather than the version number, since the backport landed mid-series.
 import sys
+from urllib.robotparser import RuleLine
 
-if sys.version_info < (3, 14):
-    from urllib.robotparser import RuleLine
 
+def _stdlib_robots_is_rfc9309() -> bool:
+    """True if this Python's robotparser already ranks rules by match length.
+
+    The old applies_to returns a bool; the RFC 9309 one returns an int (match
+    length + 1, or 0).
+    """
+    return not isinstance(RuleLine("/", True).applies_to("/"), bool)
+
+
+_STDLIB_ROBOTS_RFC9309 = _stdlib_robots_is_rfc9309()
+
+if not _STDLIB_ROBOTS_RFC9309:
     # RobotFileParser.parse unquotes rule paths before RuleLine quotes them
     # again, which collapses raw '*'/'$' and percent-encoded '%2A'/'%24' into
     # the same '%2A'/'%24' tokens. Mark percent-encoded '%2A' and '%24' before
@@ -91,19 +104,37 @@ if sys.version_info < (3, 14):
     def patched_parse(self, lines):
         return original_parse(self, (_escape_encoded_specials(line) for line in lines))
 
+    def _wildcard_match(pieces, filename, anchored):
+        # '*' between pieces matches any run. Taking the leftmost hit for each
+        # piece is enough, and stays linear: a regex of '.*' groups backtracks
+        # polynomially on a hostile rule, which robots.txt authors control.
+        first, *rest = pieces
+        if not filename.startswith(first):
+            return False
+        if not rest:
+            return not anchored or filename == first
+        pos = len(first)
+        *middle, last = rest
+        for piece in middle:
+            pos = filename.find(piece, pos)
+            if pos < 0:
+                return False
+            pos += len(piece)
+        if anchored:
+            return len(filename) - len(last) >= pos and filename.endswith(last)
+        return filename.find(last, pos) >= 0
+
     def patched_applies_to(self, filename):
         if "*" in self.path or "%2A" in self.path or self.path.endswith("%24"):
             pattern = self.path.replace("%2A", "*")
-            pattern = "^" + re.escape(pattern).replace("\\*", ".*")
-            if pattern.endswith("%24"):
-                pattern = pattern[:-3] + "$"
-            pattern = pattern.replace(_LITERAL_STAR, "%2A").replace(
-                _LITERAL_DOLLAR, "%24"
-            )
-            try:
-                return bool(re.match(pattern, filename))
-            except re.error:
-                return original_applies_to(self, filename)
+            anchored = pattern.endswith("%24")
+            if anchored:
+                pattern = pattern[:-3]
+            pieces = [
+                piece.replace(_LITERAL_STAR, "%2A").replace(_LITERAL_DOLLAR, "%24")
+                for piece in pattern.split("*")
+            ]
+            return _wildcard_match(pieces, filename, anchored)
         if _LITERAL_STAR in self.path or _LITERAL_DOLLAR in self.path:
             path = self.path.replace(_LITERAL_STAR, "%2A").replace(
                 _LITERAL_DOLLAR, "%24"
@@ -294,14 +325,15 @@ class VersionManager:
 def _preserve_bare_query(rules_text: str) -> str:
     """Append '*' to Allow/Disallow values ending in a bare '?' (e.g. '/*?').
 
-    Only correct below Python 3.14, and only called there. Those parsers drop a
-    trailing '?' when normalizing the rule path, collapsing '/*?' to '/*' and
-    blocking the whole site; they also take the first matching rule, so making a
-    rule longer cannot change which one wins.
+    Only correct on the old stdlib parser, and only called there (see
+    _STDLIB_ROBOTS_RFC9309). That parser drops a trailing '?' when normalizing
+    the rule path, collapsing '/*?' to '/*' and blocking the whole site; it also
+    takes the first matching rule, so making a rule longer cannot change which
+    one wins.
 
-    From 3.14 the stdlib keeps the '?' and ranks rules by match length, and the
-    rewrite becomes actively wrong: '/*?*' matches to end of string, so it
-    outranks a competing 'Allow: /*?q=' that the raw '/*?' would have lost to.
+    The RFC 9309 parser (3.14, and newer 3.13 releases) keeps the '?' and ranks
+    rules by match length, and the rewrite becomes actively wrong: '/*?*'
+    matches to end of string, so it outranks a competing 'Allow: /*?q=' that the raw '/*?' would have lost to.
     """
     fixed = []
     for raw_line in rules_text.splitlines():
@@ -428,10 +460,10 @@ class RobotsParser:
 
         # Create parser for this check
         parser = RobotFileParser()
-        # Below 3.14, rewrite rules ending in a bare '?' so they survive path
-        # normalization. From 3.14 the stdlib handles them, and the rewrite
-        # would skew its longest-match ranking -- see _preserve_bare_query.
-        if sys.version_info < (3, 14):
+        # On the old stdlib parser, rewrite rules ending in a bare '?' so they
+        # survive path normalization. The RFC 9309 parser handles them, and the
+        # rewrite would skew its longest-match ranking -- see _preserve_bare_query.
+        if not _STDLIB_ROBOTS_RFC9309:
             rules = _preserve_bare_query(rules)
         parser.parse(rules.splitlines())
         

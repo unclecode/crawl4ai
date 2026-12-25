@@ -386,22 +386,36 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
                     # Generate a unique class name for this iframe
                     class_name = f"extracted-iframe-content-{i}"
 
-                    # Replace the iframe with a div containing the extracted content
-                    _iframe = iframe_content.replace("`", "\\`")
+                    # Replace the iframe with a div containing the extracted content.
+                    # The markup comes from another origin: pass it as an argument,
+                    # never as code, and drop what would run once it is in the page.
+                    # ponytail: blocklist, not a full sanitizer; Element.setHTML()
+                    # once every shipped browser has it.
                     await self.adapter.evaluate(page,
-                        f"""
-                        () => {{
-                            const iframe = document.getElementById('iframe-{i}');
+                        """
+                        ({ iframeId, html, className }) => {
+                            const iframe = document.getElementById(iframeId);
+                            if (!iframe) return;
                             const div = document.createElement('div');
                             const parser = new DOMParser();
-                            const doc = parser.parseFromString(`{_iframe}`, 'text/html');
-                            while (doc.body.firstChild) {{
+                            const doc = parser.parseFromString(html, 'text/html');
+                            doc.querySelectorAll('script, iframe, frame, object, embed, base, meta')
+                                .forEach((el) => el.remove());
+                            doc.querySelectorAll('*').forEach((el) => {
+                                for (const attr of Array.from(el.attributes)) {
+                                    if (attr.name.toLowerCase().startsWith('on')) {
+                                        el.removeAttribute(attr.name);
+                                    }
+                                }
+                            });
+                            while (doc.body.firstChild) {
                                 div.appendChild(doc.body.firstChild);
-                            }}
-                            div.className = '{class_name}';
+                            }
+                            div.className = className;
                             iframe.replaceWith(div);
-                        }}
-                    """
+                        }
+                    """,
+                        {"iframeId": f"iframe-{i}", "html": iframe_content or "", "className": class_name},
                     )
                 else:
                     self.logger.warning(
@@ -545,6 +559,12 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
         # Per crawl, so concurrent crawls don't mix up each other's files
         downloaded_files = []
         download_tasks = []
+        pdf_cdp = None
+
+        def handle_download(download):
+            download_tasks.append(
+                asyncio.create_task(self._handle_download(download, downloaded_files))
+            )
         
         # Initialize capture lists
         captured_requests = []
@@ -731,14 +751,8 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
 
             # Set up download handling
             if self.browser_config.accept_downloads:
-                page.on(
-                    "download",
-                    lambda download: download_tasks.append(
-                        asyncio.create_task(
-                            self._handle_download(download, downloaded_files)
-                        )
-                    ),
-                )
+                page.on("download", handle_download)
+                pdf_cdp = await self._download_pdf_navigations(page)
 
             # Handle page navigation and content loading
             if not config.js_only:
@@ -784,7 +798,7 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
                         )
                         redirected_url = page.url
                         redirected_status_code = response.status if response else None
-                    except Error as e:
+                    except Exception as e:  # patchright has its own Error class
                         # Allow navigation to be aborted when downloading files
                         # This is expected behavior for downloads in some browser engines
                         if self.browser_config.accept_downloads and (
@@ -1047,7 +1061,7 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
 
             # Handle virtual scroll if configured (after wait_for so container exists)
             if config.virtual_scroll_config:
-                await self._handle_virtual_scroll(page, config.virtual_scroll_config)
+                await self._handle_virtual_scroll(page, config.virtual_scroll_config, config.page_timeout)
 
             # Pre-content retrieval hooks and delay
             await self.execute_hook("before_retrieve_html", page, context=context, config=config)
@@ -1207,6 +1221,9 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
                 _, pending = await asyncio.wait(download_tasks, timeout=config.page_timeout / 1000)
                 for t in pending:
                     t.cancel()
+                if pending:
+                    # Let them stop the browser's download, or it still saves the file
+                    await asyncio.wait(pending, timeout=5)
 
             # Return complete response
             return AsyncCrawlResponse(
@@ -1233,6 +1250,16 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
         finally:
             # Always clean up event listeners to prevent accumulation
             # across reuses (even for session pages).
+            if self.browser_config.accept_downloads:
+                try:
+                    page.remove_listener("download", handle_download)
+                except Exception:
+                    pass
+                if pdf_cdp:
+                    try:
+                        await pdf_cdp.detach()
+                    except Exception:
+                        pass
             try:
                 if config.capture_network_requests:
                     page.remove_listener("request", handle_request_capture)
@@ -1353,7 +1380,7 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
             # await page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
             await self.safe_scroll(page, 0, total_height)
 
-    async def _handle_virtual_scroll(self, page: Page, config: "VirtualScrollConfig"):
+    async def _handle_virtual_scroll(self, page: Page, config: "VirtualScrollConfig", timeout_ms: Optional[float] = None):
         """
         Handle virtual scroll containers (e.g., Twitter-like feeds) by capturing
         content at different scroll positions and merging unique elements.
@@ -1371,6 +1398,7 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
         Args:
             page: The Playwright page object
             config: Virtual scroll configuration
+            timeout_ms: Time budget for the whole scroll loop (page_timeout)
         """
         try:
             # Import VirtualScrollConfig to avoid circular import
@@ -1398,6 +1426,9 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
                 const htmlChunks = [];
                 let previousHTML = container.innerHTML;
                 let scrollCount = 0;
+                // The loop runs inside one evaluate() call, so nothing outside
+                // can stop it: it stops itself at the time budget.
+                const deadline = Date.now() + config.timeout_ms;
                 
                 // Determine scroll amount
                 let scrollAmount;
@@ -1410,12 +1441,13 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
                 }
                 
                 // Perform scrolling
-                while (scrollCount < config.scroll_count) {
+                while (scrollCount < config.scroll_count && Date.now() < deadline) {
                     // Scroll the container
                     container.scrollTop += scrollAmount;
                     
                     // Wait for content to potentially load
-                    await new Promise(resolve => setTimeout(resolve, config.wait_after_scroll * 1000));
+                    const wait = Math.min(config.wait_after_scroll * 1000, deadline - Date.now());
+                    await new Promise(resolve => setTimeout(resolve, Math.max(wait, 0)));
                     
                     // Get current HTML
                     const currentHTML = container.innerHTML;
@@ -1499,7 +1531,9 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
             """
             
             # Execute virtual scroll capture
-            result = await self.adapter.evaluate(page, virtual_scroll_js, config.to_dict())
+            result = await self.adapter.evaluate(
+                page, virtual_scroll_js, {**config.to_dict(), "timeout_ms": timeout_ms or 60000}
+            )
             
             if result.get("replaced", False):
                 self.logger.success(
@@ -1523,6 +1557,61 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
                 params={"error": str(e)}
             )
             # Continue with normal flow even if virtual scroll fails
+
+    async def _download_pdf_navigations(self, page: Page):
+        """
+        Make Chromium download a PDF the page navigates to.
+
+        Full Chromium opens a PDF in its viewer, so no download starts. There is
+        no launch flag for this, so mark the response as an attachment. Only the
+        main frame: a PDF embedded in a page is left alone.
+
+        Returns:
+            The CDP session to detach after the crawl, or None if not Chromium
+        """
+        if self.browser_config.browser_type != "chromium":
+            return None
+        try:
+            cdp = await page.context.new_cdp_session(page)
+            tree = await cdp.send("Page.getFrameTree")
+            main_frame_id = tree["frameTree"]["frame"]["id"]
+
+            async def on_response(event):
+                params = {"requestId": event["requestId"]}
+                headers = event.get("responseHeaders") or []
+                is_pdf = any(
+                    h["name"].lower() == "content-type"
+                    and h["value"].split(";")[0].strip().lower() == "application/pdf"
+                    for h in headers
+                )
+                if is_pdf and event["frameId"] == main_frame_id and event.get("responseStatusCode") == 200:
+                    # Keep the server's filename if it sent one
+                    disposition = next(
+                        (h["value"] for h in headers if h["name"].lower() == "content-disposition"), ""
+                    )
+                    _, sep, rest = disposition.partition(";")
+                    params["responseCode"] = 200
+                    params["responseHeaders"] = [
+                        h for h in headers if h["name"].lower() != "content-disposition"
+                    ] + [{"name": "Content-Disposition", "value": "attachment" + sep + rest}]
+                try:
+                    await cdp.send("Fetch.continueResponse", params)
+                except Exception:  # patchright has its own Error class
+                    pass  # the page went away
+
+            cdp.on("Fetch.requestPaused", on_response)
+            await cdp.send(
+                "Fetch.enable",
+                {"patterns": [{"resourceType": "Document", "requestStage": "Response"}]},
+            )
+            return cdp
+        except Exception as e:
+            self.logger.warning(
+                message="PDF links will open in the viewer instead of downloading: {error}",
+                tag="FETCH",
+                params={"error": str(e)},
+            )
+            return None
 
     async def _handle_download(self, download, downloaded_files):
         """
@@ -1573,6 +1662,9 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
                     "duration": f"{end_time - start_time:.2f}s",
                 },
             )
+        except asyncio.CancelledError:
+            await download.cancel()
+            raise
         except Exception as e:
             self.logger.error(
                 message="Failed to handle download: {error}",
