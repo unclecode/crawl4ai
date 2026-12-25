@@ -110,6 +110,13 @@ _STYLE_TAG_RE = re.compile(r'<style\b[\s\S]*?</style>', re.IGNORECASE)
 _SCRIPT_BLOCK_RE = re.compile(r'<script\b[\s\S]*?</script>', re.IGNORECASE)
 _TAG_RE = re.compile(r'<[^>]+>')
 _BODY_RE = re.compile(r'<body\b', re.IGNORECASE)
+_HTML_START_TAG_RE = re.compile(
+    r'^<\s*(?:html|head|body|title|meta|link|style|script|noscript|'
+    r'div|span|p|h[1-6]|center|section|article|main|header|footer|nav|'
+    r'pre|form|iframe|table|ul|ol|a|img|br|hr|b|strong|em|font)\b',
+    re.IGNORECASE,
+)
+_XML_START_TAG_RE = re.compile(r'^<(?:[a-zA-Z_][\w:.-]*[\s/>]|\?xml\b)')
 
 # ---------------------------------------------------------------------------
 # Thresholds
@@ -123,7 +130,7 @@ def _looks_like_data(html: str) -> bool:
     stripped = html.strip()
     if not stripped:
         return False
-    # Raw JSON/XML (not wrapped in HTML)
+    # Raw JSON (not wrapped in HTML)
     if stripped[0] in ('{', '['):
         return True
     # Browser-rendered JSON: browsers wrap raw JSON in <html><body><pre>{...}</pre>
@@ -131,8 +138,12 @@ def _looks_like_data(html: str) -> bool:
         if re.search(r'<body[^>]*>\s*<pre[^>]*>\s*[{\[]', stripped[:500], re.IGNORECASE):
             return True
         return False
-    # Other XML-like content
-    return stripped[0] == '<'
+    # HTML fragments starting with tags like <body>, <head>, <div>, <h1>, or <script>
+    # are HTML, not XML API responses.
+    if _HTML_START_TAG_RE.match(stripped):
+        return False
+    # XML declarations (<?xml ...>) and non-HTML XML root elements (<rss>, <feed>, etc.)
+    return bool(_XML_START_TAG_RE.match(stripped))
 
 
 def _structural_integrity_check(html: str) -> Tuple[bool, str]:
