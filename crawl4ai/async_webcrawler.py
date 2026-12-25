@@ -1,4 +1,5 @@
 from .__version__ import __version__ as crawl4ai_version
+import copy
 import inspect
 import os
 import re
@@ -394,6 +395,10 @@ class AsyncWebCrawler:
                             )
                             config.proxy_config = next_proxy
 
+                # Read the proxies before the next await: arun_many() passes one
+                # config to every URL, and another crawl's rotation writes to it.
+                _proxy_list = config._get_proxy_list()
+
                 # Fetch fresh content if needed
                 if not cached_result or not html:
                     from urllib.parse import urlparse
@@ -421,8 +426,6 @@ class AsyncWebCrawler:
                     _is_raw_url = url.startswith("raw:") or url.startswith("raw://")
 
                     _max_attempts = 1 + getattr(config, "max_retries", 0)
-                    _proxy_list = config._get_proxy_list()
-                    _original_proxy_config = config.proxy_config
                     _block_reason = ""
                     _done = False
                     # is_blocked() gives the same verdict for the same status and
@@ -481,8 +484,11 @@ class AsyncWebCrawler:
                                     },
                                 )
 
-                            # Set the active proxy for this attempt
-                            config.proxy_config = _proxy
+                            # Set the active proxy for this attempt on a copy.
+                            # Writing it to the shared config replaces the proxy
+                            # list that concurrent crawls still have to read.
+                            attempt_config = copy.copy(config)
+                            attempt_config.proxy_config = _proxy
                             _crawl_stats["attempts"] += 1
 
                             try:
@@ -493,7 +499,7 @@ class AsyncWebCrawler:
                                         config.user_agent)
 
                                 async_response = await self.crawler_strategy.crawl(
-                                    url, config=config)
+                                    url, config=attempt_config)
 
                                 html = sanitize_input_encode(async_response.html)
                                 screenshot_data = async_response.screenshot
@@ -510,7 +516,7 @@ class AsyncWebCrawler:
                                 crawl_result = await self.aprocess_html(
                                     url=url, html=html,
                                     extracted_content=extracted_content,
-                                    config=config,
+                                    config=attempt_config,
                                     screenshot_data=screenshot_data,
                                     pdf_data=pdf_data,
                                     verbose=config.verbose,
@@ -578,9 +584,6 @@ class AsyncWebCrawler:
                                 # But if there are more proxies or retries to try, continue.
                                 if len(_proxy_list) <= 1 and _max_attempts <= 1:
                                     raise
-
-                    # Restore original proxy_config
-                    config.proxy_config = _original_proxy_config
 
                     # --- Fallback fetch function (last resort after all retries+proxies exhausted) ---
                     # Invoke fallback when: (a) crawl_result exists but is blocked, OR
