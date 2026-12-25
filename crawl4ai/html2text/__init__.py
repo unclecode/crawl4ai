@@ -141,6 +141,8 @@ class HTML2Text(html.parser.HTMLParser):
         self.baseurl = baseurl
         self.stressed = False
         self.preceding_stressed = False
+        # Whether the last thing written was page text, not markup or code
+        self.ends_with_text = False
         self.preceding_data = ""
         self.current_tag = ""
 
@@ -394,6 +396,7 @@ class HTML2Text(html.parser.HTMLParser):
                 self.p()
 
         if tag == "br" and start:
+            self.space = False
             if self.blockquote > 0:
                 self.o("  \n> ")
             else:
@@ -446,9 +449,11 @@ class HTML2Text(html.parser.HTMLParser):
             else:
                 emphasis = self.emphasis_mark
 
-            self.o(emphasis)
             if start:
+                self.o(emphasis)
                 self.stressed = True
+            else:
+                self.close_emphasis(emphasis)
 
         if tag in ["strong", "b"] and not self.ignore_emphasis:
             # Separate with space if we immediately follow an * character, since
@@ -469,9 +474,11 @@ class HTML2Text(html.parser.HTMLParser):
             else:
                 strong = self.strong_mark
 
-            self.o(strong)
             if start:
+                self.o(strong)
                 self.stressed = True
+            else:
+                self.close_emphasis(strong)
 
         if tag in ["del", "strike", "s"]:
             if start and self.preceding_data and self.preceding_data[-1] == "~":
@@ -480,9 +487,11 @@ class HTML2Text(html.parser.HTMLParser):
             else:
                 strike = "~~"
 
-            self.o(strike)
             if start:
+                self.o(strike)
                 self.stressed = True
+            else:
+                self.close_emphasis(strike)
 
         if self.google_doc:
             if not self.inheader:
@@ -921,6 +930,26 @@ class HTML2Text(html.parser.HTMLParser):
             self.p_p = 0
             self.out(data)
             self.outcount += 1
+            self.ends_with_text = puredata and not self.pre and not self.code
+
+    def close_emphasis(self, mark: str) -> None:
+        """Write a closing mark, with a space that comes before it moved after it.
+
+        ``**text **`` is not bold in Markdown. A space that belongs to a code
+        block or to a list or heading marker stays where it is.
+        """
+        self.stressed = False
+        space_after = self.space
+        if (
+            self.ends_with_text
+            and self.outtextlist
+            and self.outtextlist[-1].endswith(" ")
+        ):
+            self.outtextlist[-1] = self.outtextlist[-1].rstrip(" ")
+            space_after = True
+        self.space = False
+        self.o(mark)
+        self.space = space_after
 
     def handle_data(self, data: str, entity_char: bool = False) -> None:
         if not data:
@@ -928,7 +957,11 @@ class HTML2Text(html.parser.HTMLParser):
             # LEFT-TO-RIGHT MARK.
             return
 
+        space_after = False
         if self.stressed:
+            # Only the space next to the opening mark is dropped. The one at the
+            # end separates the text from a child element such as a link.
+            space_after = bool(data.strip()) and data[-1].isspace()
             data = data.strip()
             self.stressed = False
             self.preceding_stressed = True
@@ -970,6 +1003,9 @@ class HTML2Text(html.parser.HTMLParser):
             )
         self.preceding_data = data
         self.o(data, puredata=True)
+        if space_after:
+            self.preceding_data += " "
+            self.space = True
 
     def charref(self, name: str) -> str:
         if name[0] in ["x", "X"]:
@@ -1215,6 +1251,10 @@ class CustomHTML2Text(HTML2Text):
         if self.preserve_depth > 0:
             self.preserved_content.append(data)
             return
+
+        if self.inside_pre or self.inside_code:
+            # Code is written as is, there is no space to drop after the mark.
+            self.stressed = False
 
         if self.inside_pre:
             # Output the raw content for pre blocks, including content inside code tags
