@@ -72,6 +72,40 @@ VOID_ELEMENTS = frozenset(
 # cap (and other limits) so output matches BeautifulSoup on pathological pages.
 _HTML_PARSER = lhtml.HTMLParser(huge_tree=True)
 
+# Subtrees whose text BeautifulSoup's get_text() leaves out (it stores their
+# strings as Script / Stylesheet / TemplateString / RubyText... and skips them).
+# Comments and processing instructions are not elements with a str tag, so their
+# text is skipped too; their tails count, as in BeautifulSoup.
+_INVISIBLE_TEXT_TAGS = frozenset({"script", "style", "template", "rt", "rp"})
+
+
+def _visible_text_lens(body) -> Dict[object, int]:
+    """``len(tag.get_text(strip=True))`` of the BeautifulSoup engine, for ``body``
+    and every element under it, in one bottom-up pass (linear, also for
+    nested forms). Everything inside a script / style / template / rt / rp
+    element counts 0, as BeautifulSoup gives those strings their own types."""
+    lens: Dict[object, int] = {}
+    stack = [(body, False, False)]
+    while stack:
+        el, hidden, done = stack.pop()
+        if not done:
+            stack.append((el, hidden, True))
+            inner = hidden or el.tag in _INVISIBLE_TEXT_TAGS
+            stack.extend((c, inner, False) for c in el if isinstance(c.tag, str))
+            continue
+        if hidden or el.tag in _INVISIBLE_TEXT_TAGS:
+            lens[el] = 0
+            continue
+        n = len(el.text.strip()) if el.text else 0
+        for c in el:
+            if isinstance(c.tag, str):
+                n += lens[c]
+            if c.tail:
+                n += len(c.tail.strip())
+        lens[el] = n
+    return lens
+
+
 # libxml2 treats only these as "blank" characters (IS_BLANK_CH); a text node
 # made up entirely of them is collapsed to a single character by BeautifulSoup's
 # tree builder. Note this is ASCII-only -- U+00A0 (&nbsp;) is NOT collapsed,
@@ -134,6 +168,8 @@ class PruningContentFilterLXML(PruningContentFilter):
         min_word_threshold: int = None,
         threshold_type: str = "fixed",
         threshold: float = 0.48,
+        *,
+        form_wrapper_share: float = 0.4,
     ):
         # Mirror PruningContentFilter's explicit signature (rather than
         # *args/**kwargs) so config (de)serialization can introspect and
@@ -143,6 +179,7 @@ class PruningContentFilterLXML(PruningContentFilter):
             min_word_threshold=min_word_threshold,
             threshold_type=threshold_type,
             threshold=threshold,
+            form_wrapper_share=form_wrapper_share,
         )
         # word count is only needed when a min-word threshold is active; skip
         # the per-fragment space counting otherwise.
@@ -167,7 +204,8 @@ class PruningContentFilterLXML(PruningContentFilter):
         # Metrics are computed on the *un-stripped* tree so that text which
         # surrounds soon-to-be-removed nodes is measured as separate fragments
         # (matching BeautifulSoup's decompose semantics).
-        metrics = self._compute_metrics(body)
+        keep = self._wrapper_forms(body)
+        metrics = self._compute_metrics(body, keep)
 
         # Now physically drop comments and unwanted tags. ``with_tail=False``
         # keeps the text that followed them (merged into the previous sibling /
@@ -175,7 +213,13 @@ class PruningContentFilterLXML(PruningContentFilter):
         # BeautifulSoup decompose would leave it.
         etree.strip_elements(body, etree.Comment, with_tail=False)
         if self.excluded_tags:
-            etree.strip_elements(body, *self.excluded_tags, with_tail=False)
+            if keep:
+                # Same removal as strip_elements, minus the content-wrapping forms.
+                for el in list(body.iter(*self.excluded_tags)):
+                    if el not in keep and el.getparent() is not None:
+                        el.drop_tree()
+            else:
+                etree.strip_elements(body, *self.excluded_tags, with_tail=False)
 
         body_metrics = metrics.get(body)
         if body_metrics is None:
@@ -219,7 +263,22 @@ class PruningContentFilterLXML(PruningContentFilter):
     # ------------------------------------------------------------------ #
     # Metrics (single bottom-up pass)
     # ------------------------------------------------------------------ #
-    def _compute_metrics(self, body) -> Dict[object, _NodeMetrics]:
+    def _wrapper_forms(self, body) -> set:
+        """The <form> elements that wrap the page (see ``form_wrapper_share`` in
+        ``PruningContentFilter.__init__``): scored, not removed."""
+        share = self.form_wrapper_share
+        forms = (
+            list(body.iter("form")) if share and "form" in self.excluded_tags else []
+        )
+        if not forms:
+            return set()
+        lens = _visible_text_lens(body)
+        need = share * lens[body]
+        if need <= 0:
+            return set()
+        return {f for f in forms if lens[f] >= need}
+
+    def _compute_metrics(self, body, keep=frozenset()) -> Dict[object, _NodeMetrics]:
         """Compute and cache metrics for ``body`` and every descendant element,
         skipping the interior of excluded subtrees (they will be removed).
 
@@ -240,7 +299,7 @@ class PruningContentFilterLXML(PruningContentFilter):
             nodes.append(el)
             for child in el:
                 ct = child.tag
-                if isinstance(ct, str) and ct not in excluded:
+                if isinstance(ct, str) and (ct not in excluded or child in keep):
                     stack.append(child)
 
         for el in reversed(nodes):
@@ -264,7 +323,9 @@ class PruningContentFilterLXML(PruningContentFilter):
 
             for child in el:
                 ct = child.tag
-                kept_element = isinstance(ct, str) and ct not in excluded
+                kept_element = isinstance(ct, str) and (
+                    ct not in excluded or child in keep
+                )
 
                 if kept_element:
                     cm = metrics[child]
