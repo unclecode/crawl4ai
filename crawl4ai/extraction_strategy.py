@@ -21,6 +21,7 @@ from .utils import (
     sanitize_html,
     escape_json_string,
     perform_completion_with_backoff,
+    llm_sampling_args,
     extract_xml_data,
     split_and_parse_json_objects,
     sanitize_input_encode,
@@ -696,7 +697,7 @@ class LLMExtractionStrategy(ExtractionStrategy):
                 self.llm_config.api_token,
                 base_url=self.llm_config.base_url,
                 json_response=self.force_json_response,
-                extra_args=self.extra_args,
+                extra_args={**llm_sampling_args(self.llm_config), **self.extra_args},
                 base_delay=self.llm_config.backoff_base_delay,
                 max_attempts=self.llm_config.backoff_max_attempts,
                 exponential_factor=self.llm_config.backoff_exponential_factor
@@ -882,7 +883,7 @@ class LLMExtractionStrategy(ExtractionStrategy):
                 self.llm_config.api_token,
                 base_url=self.llm_config.base_url,
                 json_response=self.force_json_response,
-                extra_args=self.extra_args,
+                extra_args={**llm_sampling_args(self.llm_config), **self.extra_args},
                 base_delay=self.llm_config.backoff_base_delay,
                 max_attempts=self.llm_config.backoff_max_attempts,
                 exponential_factor=self.llm_config.backoff_exponential_factor

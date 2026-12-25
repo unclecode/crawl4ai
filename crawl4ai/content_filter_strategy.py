@@ -11,6 +11,7 @@ from bs4 import NavigableString, Comment, PageElement
 from .utils import (
     clean_tokens,
     perform_completion_with_backoff,
+    llm_sampling_args,
     escape_json_string,
     sanitize_html,
     get_home_folder,
@@ -1150,7 +1151,7 @@ class LLMContentFilter(RelevantContentFilter):
                     prompt,
                     self.llm_config.api_token,
                     self.llm_config.base_url,
-                    self.extra_args,
+                    {**llm_sampling_args(self.llm_config), **self.extra_args},
                 )
                 futures.append((i, future))
 
