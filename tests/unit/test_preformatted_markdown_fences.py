@@ -74,3 +74,14 @@ def test_unclosed_pre_is_flushed_before_reusing_converter():
         token.content for token in PARSER.parse(first) if token.type == "fence"
     ] == ["Markdown\n```\n"]
     assert PARSER.render(second) == "<p>After.</p>\n"
+
+
+def test_unclosed_preserved_content_stays_inside_pre_on_close():
+    converter = CustomHTML2Text()
+    converter.update_params(preserve_tags=["div"])
+    first = converter.handle("<pre>Example<div>\n```\ntail")
+
+    tokens = PARSER.parse(first)
+    assert [token.type for token in tokens] == ["fence"]
+    assert tokens[0].content == "Example\n<div>\n```\ntail\n\n"
+    assert PARSER.render(converter.handle("<p>After.</p>")) == "<p>After.</p>\n"

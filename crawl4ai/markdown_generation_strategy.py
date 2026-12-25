@@ -206,12 +206,11 @@ class DefaultMarkdownGenerator(MarkdownGenerationStrategy):
                 input_html = str(input_html)
 
             # Generate raw markdown
-            generation_failed = False
+            generation_error = None
             try:
                 raw_markdown = h.handle(input_html)
             except Exception as e:
-                raw_markdown = f"Error converting HTML to markdown: {str(e)}"
-                generation_failed = True
+                raw_markdown = generation_error = f"Error converting HTML to markdown: {str(e)}"
 
             # Convert links to citations
             markdown_with_citations: str = raw_markdown
@@ -225,7 +224,7 @@ class DefaultMarkdownGenerator(MarkdownGenerationStrategy):
                 except Exception as e:
                     markdown_with_citations = raw_markdown
                     references_markdown = f"Error generating citations: {str(e)}"
-                    generation_failed = True
+                    generation_error = generation_error or references_markdown
 
             # Generate fit markdown if content filter is provided
             fit_markdown: Optional[str] = ""
@@ -240,7 +239,7 @@ class DefaultMarkdownGenerator(MarkdownGenerationStrategy):
                     fit_markdown = h.handle(filtered_html)
                 except Exception as e:
                     fit_markdown = f"Error generating fit markdown: {str(e)}"
-                    generation_failed = True
+                    generation_error = generation_error or fit_markdown
                     filtered_html = ""
 
             result = MarkdownGenerationResult(
@@ -250,7 +249,8 @@ class DefaultMarkdownGenerator(MarkdownGenerationStrategy):
                 fit_markdown=fit_markdown or "",
                 fit_html=filtered_html or "",
             )
-            result._generation_failed = generation_failed
+            result._generation_failed = generation_error is not None
+            result._generation_error = generation_error
             return result
         except Exception as e:
             # If anything fails, return empty strings with error message
@@ -263,4 +263,5 @@ class DefaultMarkdownGenerator(MarkdownGenerationStrategy):
                 fit_html="",
             )
             result._generation_failed = True
+            result._generation_error = error_msg
             return result

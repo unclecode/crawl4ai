@@ -124,6 +124,7 @@ class MarkdownGenerationResult(BaseModel):
     fit_markdown: Optional[str] = None
     fit_html: Optional[str] = None
     _generation_failed: bool = PrivateAttr(default=False)
+    _generation_error: Optional[str] = PrivateAttr(default=None)
 
     def __str__(self):
         return self.raw_markdown

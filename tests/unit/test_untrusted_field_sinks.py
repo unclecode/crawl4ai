@@ -269,3 +269,32 @@ def test_untrusted_markdown_output_stays_small():
     html = "".join(f"<p>{c}</p>" for c in "abcdefghijklmnopqrst")
     md = cfg.markdown_generator.generate_markdown(input_html=html, base_url="https://x")
     assert len(md.raw_markdown) < 1000
+
+
+# ── VirtualScrollConfig ────────────────────────────────────────────────
+
+
+def _vscroll(params):
+    return {"type": "VirtualScrollConfig",
+            "params": {"container_selector": "#box", **params}}
+
+
+@pytest.mark.parametrize(
+    "params, count, wait",
+    [
+        ({"scroll_count": 100000, "wait_after_scroll": 3600}, 1000, 60),
+        ({"scroll_count": "lots", "wait_after_scroll": "x"}, 1000, 0.5),
+        ({"scroll_count": -1, "wait_after_scroll": -5}, 1000, 0.5),
+        ({"scroll_count": 20, "wait_after_scroll": 1}, 20, 1),
+    ],
+)
+def test_untrusted_virtual_scroll_is_capped(params, count, wait):
+    v = _load({"virtual_scroll_config": _vscroll(params)}).virtual_scroll_config
+    assert (v.scroll_count, v.wait_after_scroll) == (count, wait)
+
+
+def test_trusted_virtual_scroll_unchanged():
+    params = {"scroll_count": 100000, "wait_after_scroll": 3600}
+    v = _load({"virtual_scroll_config": _vscroll(params)},
+              provenance=Provenance.TRUSTED).virtual_scroll_config
+    assert (v.scroll_count, v.wait_after_scroll) == (100000, 3600)
