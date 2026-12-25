@@ -7,7 +7,6 @@ from urllib.parse import unquote
 import requests
 from .config import (
     DEFAULT_PROVIDER,
-    DEFAULT_PROVIDER_API_KEY,
     MIN_WORD_THRESHOLD,
     IMAGE_DESCRIPTION_MIN_WORD_THRESHOLD,
     PROVIDER_MODELS,
@@ -257,7 +256,10 @@ _SCHEMA_STRATEGIES = {
 
 def _has_regex_field(node) -> bool:
     if isinstance(node, dict):
-        return node.get("type") == "regex" or any(_has_regex_field(v) for v in node.values())
+        # The extractor also runs "type" as a list of steps (["text", "regex"]).
+        steps = node.get("type")
+        steps = steps if isinstance(steps, list) else [steps]
+        return "regex" in steps or any(_has_regex_field(v) for v in node.values())
     if isinstance(node, list):
         return any(_has_regex_field(v) for v in node)
     return False
@@ -333,17 +335,36 @@ UNTRUSTED_FIELD_ALLOWLIST = {
 # Upper bounds applied to attacker-influenced quantities after filtering.
 _DEFAULT_MAX_TIMEOUT_MS = 60_000
 _MAX_SCROLL_STEPS = 1000
-_MAX_DELAY_SECONDS = 60  # ceiling for delay_before_return_html / mean_delay / max_range
+_MAX_DELAY_SECONDS = 60  # ceiling for the untrusted delay fields (_delay_defaults below)
 _MAX_VIEWPORT = 4000
+_MIN_DEVICE_SCALE_FACTOR = 0.1
+_MAX_DEVICE_SCALE_FACTOR = 4
 _MAX_PDF_BYTES = 100 * 1024 * 1024
 _MAX_PDF_PAGES = 2000
 _MAX_PDF_SECONDS = 300
+_MAX_PDF_BATCH_SIZE = 4  # the class default; one thread per batch slot
+_MAX_PDF_REDIRECTS = 5   # the class default
 _MAX_LINK_PREVIEW_LINKS = 100      # the class default
 _MAX_LINK_PREVIEW_CONCURRENCY = 10  # the class default
 _MAX_LINK_PREVIEW_TIMEOUT_S = 10    # seconds here, not ms
 _MAX_DEEP_CRAWL_LIST = 100          # patterns, keywords, filters, scorers per object
 _MAX_DEEP_CRAWL_OBJECTS = 20        # filters and scorers in one strategy
 _MAX_DEEP_CRAWL_ITEMS = 200         # list and dict items (patterns, keywords, ...) in one strategy
+_MAX_MARKDOWN_BODY_WIDTH = 10_000
+
+# html2text options an untrusted body may set on DefaultMarkdownGenerator.
+# update_params() setattr()s every key, so anything else reaches html2text's
+# internal state (the blockquote depth turns a tiny page into gigabytes).
+# Booleans only, plus body_width; string options are repeated per element.
+_UNTRUSTED_MARKDOWN_BOOL_OPTIONS = {
+    "ignore_links", "ignore_images", "ignore_emphasis", "ignore_mailto_links",
+    "ignore_tables", "bypass_tables", "escape_html", "escape_snob",
+    "skip_internal_links", "inline_links", "protect_links", "single_line_break",
+    "mark_code", "include_sup_sub", "images_as_html", "images_to_alt",
+    "images_with_size", "use_automatic_links", "hide_strikethrough",
+    "wrap_links", "wrap_list_items", "wrap_tables", "pad_tables",
+    "links_each_paragraph", "handle_code_in_pre", "citations",
+}
 
 
 def _max_timeout_ms() -> int:
@@ -472,11 +493,13 @@ def _clamp_untrusted(type_name: str, params: dict) -> dict:
             return min(_DEFAULT_MAX_TIMEOUT_MS, ceiling)
         return min(int(v), ceiling)
 
-    # delay_before_return_html is held with a browser page open; mean_delay and
-    # max_range seed the arun_many rate limiter. All three are seconds, not ms,
-    # so they get their own cap rather than reusing the ms timeout ceiling.
+    # delay_before_return_html and screenshot_wait_for are held with a browser
+    # page open; mean_delay and max_range seed the arun_many rate limiter. All
+    # are seconds, not ms, so they get their own cap rather than reusing the ms
+    # timeout ceiling.
     _delay_defaults = {
         "delay_before_return_html": 0.1,
+        "screenshot_wait_for": None,
         "mean_delay": 0.1,
         "max_range": 0.3,
     }
@@ -509,9 +532,33 @@ def _clamp_untrusted(type_name: str, params: dict) -> dict:
             if not wait_for.startswith("css:"):
                 params["wait_for"] = "css:" + wait_for
     elif type_name == "BrowserConfig":
-        for f in ("viewport_width", "viewport_height"):
-            if isinstance(params.get(f), int):
-                params[f] = max(1, min(params[f], _MAX_VIEWPORT))
+        # BrowserConfig.__init__ lets the viewport dict override the two
+        # scalars, so fold it into them here and clamp once.
+        viewport = params.pop("viewport", None)
+        if isinstance(viewport, dict) and viewport.get("type") == "dict":
+            viewport = viewport.get("value")
+        if isinstance(viewport, dict):
+            params["viewport_width"] = viewport.get("width", 1080)
+            params["viewport_height"] = viewport.get("height", 600)
+        for f, low, high in (
+            ("viewport_width", 1, _MAX_VIEWPORT),
+            ("viewport_height", 1, _MAX_VIEWPORT),
+            ("device_scale_factor", _MIN_DEVICE_SCALE_FACTOR, _MAX_DEVICE_SCALE_FACTOR),
+        ):
+            if f not in params:
+                continue
+            v = params[f]
+            if isinstance(v, bool) or not isinstance(v, (int, float)):
+                del params[f]  # the default applies
+                continue
+            v = max(low, min(v, high))
+            params[f] = v if f == "device_scale_factor" else int(v)
+        # Every other mode is a managed browser, whose shared default context
+        # would put callers' cookies and storage in one place.
+        if "browser_mode" in params and params["browser_mode"] != "dedicated":
+            raise UntrustedConfigError(
+                "browser_mode other than 'dedicated' is not permitted from an untrusted request"
+            )
     elif type_name == "PDFContentScrapingStrategy":
         # This class has no field allowlist, so without clamping a body could
         # simply raise its own caps back to unbounded and re-open the DoS.
@@ -524,6 +571,14 @@ def _clamp_untrusted(type_name: str, params: dict) -> dict:
                 v = params[f]
                 # <=0 or non-int would read as "no limit"; pin to the cap.
                 params[f] = cap if not isinstance(v, int) or v <= 0 else min(v, cap)
+        # batch_size is the page pool's thread count; max_redirects is how many
+        # real requests one URL may trigger. Malformed values get the cap.
+        for f, cap, floor in (("batch_size", _MAX_PDF_BATCH_SIZE, 1),
+                              ("max_redirects", _MAX_PDF_REDIRECTS, 0)):
+            if f in params:
+                v = params[f]
+                ok = isinstance(v, int) and not isinstance(v, bool) and v >= floor
+                params[f] = min(v, cap) if ok else cap
         # Rasterizing every page is the most expensive thing this strategy can
         # do, and nothing about untrusted crawling needs it.
         params["extract_images"] = False
@@ -532,6 +587,13 @@ def _clamp_untrusted(type_name: str, params: dict) -> dict:
             raise UntrustedConfigError(
                 f"schema fields of type 'regex' are not permitted on {type_name} "
                 "from an untrusted request"
+            )
+    elif type_name == "RegexExtractionStrategy" and "pattern" in params:
+        # __init__ ANDs it with each built-in flag; anything but an int is a 500.
+        p = params["pattern"]
+        if not isinstance(p, int) or isinstance(p, bool):
+            raise UntrustedConfigError(
+                f"RegexExtractionStrategy pattern must be an int, got {type(p).__name__}"
             )
     elif type_name == "LinkPreviewConfig":
         # Also no field allowlist, and each link is a separate outbound fetch:
@@ -545,6 +607,37 @@ def _clamp_untrusted(type_name: str, params: dict) -> dict:
             if f in params:
                 v = params[f]
                 params[f] = cap if not isinstance(v, int) or v <= 0 else min(v, cap)
+    elif type_name == "VirtualScrollConfig":
+        # No field allowlist either, and the scroll loop sleeps
+        # scroll_count * wait_after_scroll with a page held.
+        if "scroll_count" in params:
+            v = params["scroll_count"]
+            ok = isinstance(v, int) and not isinstance(v, bool) and v >= 0
+            params["scroll_count"] = min(v, _MAX_SCROLL_STEPS) if ok else _MAX_SCROLL_STEPS
+        if "wait_after_scroll" in params:
+            params["wait_after_scroll"] = _cap_delay(params["wait_after_scroll"], 0.5)
+    elif type_name == "DefaultMarkdownGenerator" and "options" in params:
+        options = params["options"]
+        # SDK clients send the dict wrapped: {"type": "dict", "value": {...}}
+        if isinstance(options, dict) and options.get("type") == "dict" and "value" in options:
+            options = options["value"]
+        if options is not None and not isinstance(options, dict):
+            raise UntrustedConfigError(
+                "DefaultMarkdownGenerator options must be a dict in an untrusted request"
+            )
+        for key, value in (options or {}).items():
+            if key == "body_width":
+                ok = value is None or (
+                    isinstance(value, int) and not isinstance(value, bool)
+                    and 0 <= value <= _MAX_MARKDOWN_BODY_WIDTH
+                )
+            else:
+                ok = key in _UNTRUSTED_MARKDOWN_BOOL_OPTIONS and isinstance(value, bool)
+            if not ok:
+                raise UntrustedConfigError(
+                    f"DefaultMarkdownGenerator option '{key}'={value!r} is not "
+                    "permitted from an untrusted request"
+                )
     return params
 
 
@@ -599,8 +692,18 @@ def to_serializable_dict(obj: Any, ignore_default_value : bool = False):
             return None
 
         # Get constructor signature
-        sig = inspect.signature(obj.__class__.__init__)
-        params = sig.parameters
+        # *args/**kwargs-only __init__ (DFSDeepCrawlStrategy): use the nearest parent with named params.
+        for klass in obj.__class__.__mro__:
+            if klass.__init__ is object.__init__:
+                continue
+            params = inspect.signature(klass.__init__).parameters
+            if any(
+                name != "self" and p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD)
+                for name, p in params.items()
+            ):
+                break
+        else:
+            params = inspect.signature(obj.__class__.__init__).parameters
 
         # Get current values
         current_values = {}
@@ -613,7 +716,11 @@ def to_serializable_dict(obj: Any, ignore_default_value : bool = False):
             # Only include if different from default, considering empty values
             if not (is_empty_value(value) and is_empty_value(param.default)):
                 if value != param.default and not ignore_default_value:
-                    current_values[name] = to_serializable_dict(value)
+                    serialized = to_serializable_dict(value)
+                    # Skip fields that could not be serialized; the server rejects e.g. "logger": null.
+                    if serialized is None and value is not None:
+                        continue
+                    current_values[name] = serialized
         
         # Don't serialize private __slots__ - they're internal implementation details
         # not constructor parameters. This was causing URLPatternFilter to fail
@@ -847,6 +954,7 @@ class ProxyConfig:
 
         Supported formats:
         - 'http://username:password@ip:port'
+        - 'http://username@ip:port'
         - 'http://ip:port'
         - 'socks5://ip:port'
         - 'ip:port:username:password'
@@ -855,15 +963,15 @@ class ProxyConfig:
         s = (proxy_str or "").strip()
         # URL with credentials
         if "@" in s and "://" in s:
-            auth_part, server_part = s.split("@", 1)
+            # The host follows the last "@": a password may itself contain "@"
+            auth_part, server_part = s.rsplit("@", 1)
             protocol, credentials = auth_part.split("://", 1)
-            if ":" in credentials:
-                username, password = credentials.split(":", 1)
-                return ProxyConfig(
-                    server=f"{protocol}://{server_part}",
-                    username=unquote(username),
-                    password=unquote(password),
-                )
+            username, sep, password = credentials.partition(":")
+            return ProxyConfig(
+                server=f"{protocol}://{server_part}",
+                username=unquote(username),
+                password=unquote(password) if sep else None,
+            )
         # URL without credentials (keep scheme)
         if "://" in s and "@" not in s:
             return ProxyConfig(server=s)
@@ -1162,13 +1270,11 @@ class BrowserConfig:
         self.memory_saving_mode = memory_saving_mode
         self.max_pages_before_recycle = max_pages_before_recycle
 
-        fa_user_agenr_generator = ValidUAGenerator()
+        # Only random mode needs the fake-useragent data.
         if self.user_agent_mode == "random":
-            self.user_agent = fa_user_agenr_generator.generate(
+            self.user_agent = ValidUAGenerator().generate(
                 **(self.user_agent_generator_config or {})
             )
-        else:
-            pass
 
         self.browser_hint = UAGen.generate_client_hints(self.user_agent)
         if self.browser_hint:
@@ -2567,10 +2673,11 @@ class LLMConfig:
                     (prefix for prefix in prefixes if provider.startswith(prefix)),
                     None,
                 )
-                self.api_token = PROVIDER_MODELS_PREFIXES.get(selected_prefix)                    
+                self.api_token = PROVIDER_MODELS_PREFIXES.get(selected_prefix)
             else:
-                self.provider = DEFAULT_PROVIDER
-                self.api_token = os.getenv(DEFAULT_PROVIDER_API_KEY)
+                # Unknown prefix: keep the provider and let LiteLLM read its
+                # own env var, instead of swapping in OpenAI (#2675)
+                self.api_token = None
         self.base_url = base_url
         self.temperature = temperature
         self.max_tokens = max_tokens

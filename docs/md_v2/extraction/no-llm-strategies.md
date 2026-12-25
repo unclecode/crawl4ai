@@ -319,12 +319,11 @@ ecommerce_schema = {
 async def extract_ecommerce_data():
     strategy = JsonCssExtractionStrategy(ecommerce_schema, verbose=True)
     
-    config = CrawlerRunConfig()
+    config = CrawlerRunConfig(extraction_strategy=strategy)
     
     async with AsyncWebCrawler(verbose=True) as crawler:
         result = await crawler.arun(
             url="https://raw.githubusercontent.com/unclecode/crawl4ai/main/docs/examples/sample_ecommerce.html",
-            extraction_strategy=strategy,
             config=config
         )
 
@@ -499,7 +498,7 @@ async def extract_with_generated_pattern():
         
         # Configure LLM
         llm_config = LLMConfig(
-            provider="openai/gpt-4o-mini",
+            provider="openai/gpt-6-luna",
             api_token="env:OPENAI_API_KEY",
         )
         
@@ -724,7 +723,7 @@ html = """
 css_schema = JsonCssExtractionStrategy.generate_schema(
     html,
     schema_type="css",
-    llm_config = LLMConfig(provider="openai/gpt-4o",api_token="your-openai-token")
+    llm_config = LLMConfig(provider="openai/gpt-6-luna",api_token="your-openai-token")
 )
 
 # Option 2: Using Ollama (open source, no token needed)
@@ -896,7 +895,7 @@ schema = JsonCssExtractionStrategy.generate_schema(
     html=combined_html,
     query=query,
     schema_type="CSS",
-    llm_config=LLMConfig(provider="openai/gpt-4o", api_token="your-token")
+    llm_config=LLMConfig(provider="openai/gpt-6-luna", api_token="your-token")
 )
 
 # The generated schema will use stable selectors like:

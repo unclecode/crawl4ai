@@ -16,6 +16,16 @@ from .config import DOWNLOAD_PAGE_TIMEOUT
 from .async_configs import BrowserConfig, CrawlerRunConfig
 from .utils import get_chromium_path
 import warnings
+from contextvars import ContextVar
+
+
+# Who the current crawl belongs to. A server that runs crawls for several
+# callers sets this per request (the Docker server sets the caller's JWT sub),
+# and pooled contexts are then never shared between two values. Unset (None),
+# the plain-library case, keeps the old behaviour: one context per config.
+browser_context_partition: ContextVar[Optional[str]] = ContextVar(
+    "crawl4ai_browser_context_partition", default=None
+)
 
 
 BROWSER_DISABLE_OPTIONS = [
@@ -1517,6 +1527,10 @@ class BrowserManager:
         # Browser version — bumped on recycle to force new browser instance
         sig_dict["_browser_version"] = self._browser_version
 
+        # Cookies, storage, service workers and the HTTP cache live in the
+        # context, so two callers must never share one.
+        sig_dict["_partition"] = browser_context_partition.get()
+
         signature_json = json.dumps(sig_dict, sort_keys=True, default=str)
         return hashlib.sha256(signature_json.encode("utf-8")).hexdigest()
 
@@ -1633,7 +1647,7 @@ class BrowserManager:
         Returns:
             (page, context): The Page and its BrowserContext
         """
-        self._cleanup_expired_sessions()
+        await self._cleanup_expired_sessions()
 
         # If a session_id is provided and we already have it, reuse that page + context
         if crawlerRunConfig.session_id and crawlerRunConfig.session_id in self.sessions:
@@ -1648,7 +1662,8 @@ class BrowserManager:
             # Uses the same caching mechanism as non-CDP mode: cache context by config signature,
             # but always create a new page. This prevents navigation conflicts while allowing
             # context reuse for multiple URLs with the same config (e.g., batch/deep crawls).
-            if self.config.create_isolated_context:
+            # A partitioned crawl never uses the shared default_context below.
+            if self.config.create_isolated_context or browser_context_partition.get() is not None:
                 config_signature = self._make_config_signature(crawlerRunConfig)
                 to_close = None
 
@@ -1807,21 +1822,25 @@ class BrowserManager:
         Args:
             session_id (str): The session ID to kill.
         """
-        if session_id in self.sessions:
-            context, page, _ = self.sessions[session_id]
+        # Pop before any await so a concurrent kill of the same session is a no-op.
+        entry = self.sessions.pop(session_id, None)
+        if entry is not None:
+            context, page, _ = entry
             self._release_page_from_use(page)
             # Decrement context refcount for the session's page
             should_close_context = False
+            refcount = -1
             async with self._contexts_lock:
                 sig = self._page_to_sig.pop(page, None)
                 if sig is not None and sig in self._context_refcounts:
                     self._context_refcounts[sig] = max(
                         0, self._context_refcounts[sig] - 1
                     )
+                    refcount = self._context_refcounts[sig]
                     # Only close the context if no other pages are using it
                     # (refcount dropped to 0) AND we own the context (not managed)
                     if not self.config.use_managed_browser:
-                        if self._context_refcounts.get(sig, 0) == 0:
+                        if refcount == 0:
                             self.contexts_by_config.pop(sig, None)
                             self._context_refcounts.pop(sig, None)
                             self._context_last_used.pop(sig, None)
@@ -1829,7 +1848,14 @@ class BrowserManager:
             await page.close()
             if should_close_context:
                 await context.close()
-            del self.sessions[session_id]
+
+            # If this session held the last reference to a context from an
+            # older browser version, drop its pending-cleanup entry (and, in
+            # managed mode, close the context) just like
+            # release_page_with_context() does. Otherwise the entry never
+            # drains and the next recycle waits out the 30 s safety timeout.
+            if sig is not None and refcount == 0:
+                await self._maybe_cleanup_old_browser(sig)
 
     def release_page(self, page):
         """
@@ -2038,8 +2064,12 @@ class BrowserManager:
             if len(self._pending_cleanup) < self._max_pending_browsers:
                 self._cleanup_slot_available.set()
 
-    def _cleanup_expired_sessions(self):
-        """Clean up expired sessions based on TTL."""
+    async def _cleanup_expired_sessions(self):
+        """Clean up expired sessions based on TTL.
+
+        Awaited (not fire-and-forget) so get_page() never hands out an
+        expired session's page while a background kill is closing it.
+        """
         current_time = time.time()
         expired_sessions = [
             sid
@@ -2047,7 +2077,7 @@ class BrowserManager:
             if current_time - last_used > self.session_ttl
         ]
         for sid in expired_sessions:
-            asyncio.create_task(self.kill_session(sid))
+            await self.kill_session(sid)
 
     async def close(self):
         """Close all browser resources and clean up."""

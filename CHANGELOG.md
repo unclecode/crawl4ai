@@ -7,11 +7,181 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.7] - 2026-12-24
+
+0.9.7 is a security and bug-fix release. It closes six coordinated-disclosure advisories. Three reach the library: JavaScript injection through `process_iframes`, memory exhaustion through a table header `colspan`, and a ReDoS through robots.txt wildcards. Three are in the Docker server: a result cache shared between API callers, an uncapped `VirtualScrollConfig`, and a viewport cap bypass. It also ships the bug fixes that landed on `develop` since 0.9.6. Everyone should upgrade.
+
+### Security
+
+- **JavaScript injection through `process_iframes` (CWE-94, high)**: with `process_iframes=True`, each iframe's markup was pasted into JavaScript source and run in the parent page, so a third-party frame could run code in the crawled site's origin, with the session the crawl carries. The markup is now passed as data, and scripts, embedded objects, and `on*` attributes are removed first. Off by default. Credit: Guo Huan ([3urek4](https://github.com/3urek4)) and Jiwoo Kim (Arpe) ([arpe1618](https://github.com/arpe1618)). (GHSA-95qg-3rhx-6rrx)
+- **Memory exhaustion through a table header `colspan` (CWE-770, medium)**: table extraction runs on every crawl by default, and the header `colspan` had no cap, so a 200-byte page could make the crawler allocate gigabytes. It is now capped at 1000, like body cells. Credit: Guo Huan ([3urek4](https://github.com/3urek4)). (GHSA-p67f-fww3-4q3g)
+- **Uncapped `VirtualScrollConfig` (CWE-770, medium)**: `scroll_count` and `wait_after_scroll` had no cap for untrusted bodies, virtual scroll ignored `page_timeout`, and multi-URL `/crawl/stream` had no deadline, so 40 requests could hold every browser page. All three are now bounded. Credit: Aditay Kumar ([adityasunny06help-coder](https://github.com/adityasunny06help-coder)). (GHSA-2w9h-3vjq-xv58)
+- **Result cache shared between API callers (CWE-488, medium)**: cached results were keyed by URL only, so one caller could read a page another caller fetched while signed in, or plant a result for others. Cache entries are now separate per caller. Credit: Jiwoo Kim (Arpe) ([arpe1618](https://github.com/arpe1618)), Gabriele Mossino ([chmod-600](https://github.com/chmod-600)), and Giuseppe Toscano ([0x0ff53c](https://github.com/0x0ff53c)). (GHSA-jgf4-4pxj-pp2r)
+- **ReDoS through robots.txt wildcards (CWE-1333, medium)**: with `check_robots_txt=True`, a rule with several `*` was turned into a regex that could block the event loop for minutes to hours. Rules are now matched in one pass, without a regex. Credit: Jost Faganel (Kolega Labs). (GHSA-p4h7-j9m9-73gh)
+- **Viewport cap bypass (CWE-770, medium)**: the 4000-pixel cap skipped the `viewport` dict and float sizes, and `device_scale_factor` had no cap. Every form is now capped, and the scale factor is held between 0.1 and 4. Credit: Sidik Amin ([agent-museng](https://github.com/agent-museng)). (GHSA-gf93-vhrg-r67r)
+
+Hardening, no advisory:
+
+- `DomainFilter` reads URL hosts the way Chromium does (backslashes, octal and hex IPv4, international names), so a deep crawl cannot leave `allowed_domains` through a URL the two read differently. Credit: Yujie Xing ([xryj920](https://github.com/xryj920), Shandong University / QiAnXin Xingtu Lab).
+- The dead `CloudCrawlerStrategy` in `crawl4ai/legacy` is removed. It sent crawl URLs over plain HTTP to a retired service. No release since 0.5.0 could import it. Credit: Lintsure Security Team ([lintsure](https://github.com/lintsure)).
+- A `RegexExtractionStrategy` `pattern` that is not an integer is refused from untrusted bodies with 400, not a 500 error. (#2654)
+
+All reporters are credited in `SECURITY-CREDITS.md`. GitHub Security Advisories accompany this release.
+
 ### Changed
 
+- With `accept_downloads=True`, a link that opens a PDF now saves the file. Chromium used to open it in its viewer, so `downloaded_files` was empty. PDFs embedded in a page are left alone. (issue #2628)
+- The default User-Agent takes its Chrome version from the Chromium that Playwright installs. (#2677, #2733, issue #2673, thanks @Ha1baraA11)
+- `UserAgentGenerator.generate()` applies every constraint and raises `ValueError` when they cannot be met together. Without `browser_type` it builds one real browser, and `num_browsers` is ignored. (#2734, #2736, issues #2599, #2735)
+- Pages whose final HTTP status is 5xx are not cached. 404 and 410 pages still are. (#2763, issue #2758, thanks @hafezparast and @Abhiram-745)
+- Media descriptions (`desc`) stop at 500 characters. (#2596, #2799, issue #2595, thanks @Andy34G7)
+- `arun()` warns about crawl parameters passed without a config, which it does not apply. (#2680, issue #2679, thanks @FaustoS88)
+- Cloud links follow one rule: the product name links to https://crawl4ai.com/ with no tracking, and an offer ("Get a free API key", "1,000 free credits") links to https://crawl4ai.com/signin/ with a ref tag. The CLI notice, the README, the Docker Hub page and the docs follow it.
+- PyPI project URLs: Homepage is https://crawl4ai.com/, the GitHub repository is listed as Source.
+
+### Fixed
+
+**Browser and downloads**
+
+- Downloads: a crawl waits for its downloads, up to `page_timeout`, and then stops them. Concurrent crawls and crawls that share a session no longer mix up `downloaded_files`. Downloads work without `downloads_path` and with the undetected browser. (#2731, issues #2628, #1889)
+- The last page of a crawl is closed, so the site's scripts stop running after the crawl. (#2729, issue #2657)
+- An expired session is closed before its page is reused. (#2662, issue #2661, thanks @the-yash-rajput)
+- `kill_session()` finishes the cleanup of a recycled browser, so the next recycle does not wait 30 seconds. (#2644, issue #2643, thanks @the-yash-rajput)
+- `BrowserConfig` loads the random user-agent data only in random mode. (#2699, issue #2698, thanks @prassu017)
+
+**Config and serialization**
+
+- `dump()` and `load()` keep deep crawl filter and scorer arguments. A loaded `DomainFilter` allowed every domain. (#2425, issue #2424, thanks @Siddharth-DWT)
+- Deep crawl configs from `dump()` load on the Docker server, and `DFSDeepCrawlStrategy` keeps its parameters. (#2451, issue #2450, thanks @Siddharth-DWT)
+- `RegexExtractionStrategy` keeps its patterns through `dump()` and `load()`. (#2588, thanks @67-luck)
+- `ProxyConfig.from_string` accepts passwords that contain `@` and URLs with only a username. (#2590, issue #2589, thanks @67-luck)
+- An LLM provider that Crawl4AI does not know is kept. It was replaced with the default OpenAI provider and key. (#2732, issue #2675)
+
+**Markdown and content filters**
+
+- The rest of the document is kept after an unclosed preserved tag, and after a preserved tag with no end tag, such as `<img>`. (#2765, issue #2764, thanks @hafezparast; #2622, issue #2621, thanks @ErenAta16)
+- Link titles with double quotes no longer break the link, and reference links and images keep their titles. (#2625, issue #2624, thanks @ErenAta16; #2720, thanks @GoldArowana)
+- Google Docs pages with a fractional list margin convert to markdown. (#2620, issue #2619, thanks @ErenAta16)
+- `BM25ContentFilter` returns the paragraph it scored, not the inline element that closed it. (#2740, issue #2646)
+- `BM25ContentFilter` works on Chinese, Japanese, and Korean text without spaces. (#2649, issue #2647, thanks @feiiiiii5)
+- A markdown failure is logged as a warning with the URL. (#2737)
+
+**Cache, seeder, and robots.txt**
+
+- Cache content files are written completely or not at all, so an interrupted write cannot leave an empty file. (#2754, #2793, issue #2753, thanks @jlx1999s)
+- Database connections are closed when their setup fails or is cancelled. (#2756, issue #2755, thanks @jlx1999s)
+- `AsyncUrlSeeder.urls()` returns as soon as it is done, without a 5 second wait, and no longer hangs after `max_urls`. (#2512, issue #2509, thanks @PiUnknown)
+- robots.txt rules are ranked correctly on Python 3.13 releases that have the new parser. (#2750, issue #2749, thanks @ankit-creates)
+
+**Cloud CLI**
+
+- `crwl cloud profiles upload` shrinks a copy of the profile, not your local one, and stops if that fails. (#2739, issue #2666)
+- `crwl cloud profiles delete` matches an exact name before an ID prefix, upload errors no longer crash, and a trailing `/` in `api_url` works. (#2604, issue #2603, thanks @adityajai119)
+
+**Docker server**
+
+- Background jobs run on Python 3.10.
+- The arm64 image is built on a native ARM runner.
+
+### Documentation
+
+- Docs site: a slimmer Cloud strip, fewer layout shifts, structured data, and a redirect from the old Docker guide URL. (#2612, #2613, #2614)
+- Examples pass crawl parameters in a config. (#2680, thanks @FaustoS88)
+
+### Breaking Changes
+
+- Docker server, untrusted request bodies: `scroll_count` is capped at 1000, `wait_after_scroll` at 60 seconds, every viewport form at 4000 pixels, and `device_scale_factor` at 4. Multi-URL `/crawl/stream` stops at `limits.wall_clock_s`.
+- Docker server: API callers no longer share cached results. Entries cached by an earlier version are not visible to callers with their own identity.
+- Library: `UserAgentGenerator.generate()` raises `ValueError` for constraints that cannot be met.
+- Library: virtual scroll stops at `page_timeout`. Raise `page_timeout` for very long scrolls.
+
+## [0.9.6] - 2026-11-20
+
+0.9.6 is a security release. It closes eleven coordinated-disclosure advisories. Nine are in the Docker server: one more SSRF path, a browser context and declarative hooks shared between API callers, a list-form bypass of the 0.9.5 ReDoS fix, unchecked markdown options, a request-size limit that skipped chunked bodies, a TLS fetch that blocked the event loop, an uncapped `screenshot_wait_for`, and a monitor leak. Two reach the library too: unbounded sitemap index following in the URL seeder, and dependency floors that allowed a vulnerable Brotli decoder. It also ships the bug fixes that landed on `develop` since 0.9.5. Users who self-host the Docker server should upgrade.
+
+GHSA ids are filled in when the advisories are drafted.
+
+### Security
+
+- **SSRF via URL userinfo in the TLS certificate fetch (CWE-918, medium)**: `fetch_ssl_certificate` read the host from the URL's netloc, userinfo included, so `https://127.0.0.1:443@public.example.com/` passed the destination check as `public.example.com` and dialled `127.0.0.1`. The fetch now dials the real host, through the egress proxy. Credit: Zachariah Mithani ([zachariah-mithani](https://github.com/zachariah-mithani)). (GHSA-qwxw-87g2-26vm)
+- **Browser context shared between API callers (CWE-488, medium)**: the Docker pool reused one Chromium context per run config, so cookies, storage, service workers, and the HTTP cache from one client's crawl were present in the next client's crawl. Each caller now gets its own context, and `browser_mode` is refused from untrusted bodies. Credit: [arpe1618](https://github.com/arpe1618). (GHSA-9xxj-3r64-qw54)
+- **ReDoS gate bypass via list-form schema `type` (CWE-1333, medium)**: the 0.9.5 fix for GHSA-j843-8p47-rhxp refused `"type": "regex"` but not `"type": ["text", "regex"]`, which runs the same regex step. List-form types with a `regex` step are now refused from untrusted bodies. Credit: Vijhn Austin ([VijhnAustin](https://github.com/VijhnAustin)). (GHSA-8696-2734-9jqw)
+- **Vulnerable Brotli decoder, CVE-2026-111497 (CWE-787, high)**: the dependency floors allowed `brotli` 1.1.0 and 1.2.0, and Playwright and patchright drivers that bundle an affected Node.js. A crawled server could send a crafted `br` response. The floors are now `brotli>=1.2.1`, `playwright>=1.64.1`, and `patchright>=1.64.2`. Affects the library and the Docker image. Credit: Daniel Ruf ([weaverant](https://github.com/weaverant)). (GHSA-phmg-6873-j3gj)
+- **Memory exhaustion via `DefaultMarkdownGenerator` options (CWE-915, medium)**: every key in `options` was set as an attribute on the html2text converter, including internal state, so a few hundred bytes could make the worker use gigabytes. Untrusted bodies may now set only known boolean options and `body_width` (capped at 10,000). Credit: Soham. (GHSA-jfhw-vrxg-wpcw)
+- **Unbounded sitemap index following (CWE-674, medium)**: `AsyncUrlSeeder` and `DomainMapper` followed sitemap indexes with no visited set, no depth limit, and no size limit, so a self-referencing index or a gzip bomb never ended. Sitemaps are now followed once each, at most 5 levels deep and 10,000 files per run, and each sitemap is capped at 50 MB raw and inflated. Library only; the Docker server does not expose the seeder. Credit: Ugur Celik ([ucsurf](https://github.com/ucsurf)). (GHSA-8x85-mx8f-wj4v)
+- **Declarative hooks kept on the pooled crawler (CWE-668, medium)**: with hooks enabled, one caller's hooks stayed on the shared crawler and ran on later callers' crawls, leaking headers and cookies. Hooks are now scoped to the request that sent them. Credit: [TheCyberMessi](https://github.com/TheCyberMessi). (GHSA-x4gh-gvcx-p9gp)
+- **Request-size limit skipped chunked bodies (CWE-770, medium)**: the body limit only read `Content-Length`, so a chunked request had no limit. The server now counts the bytes it receives and returns 413 past `limits.max_body_bytes`. Credit: [TheCyberMessi](https://github.com/TheCyberMessi). (GHSA-3q59-v69g-m9vc)
+- **TLS certificate fetch blocked the event loop (CWE-400, medium)**: `SSLCertificate.from_url` ran blocking socket calls on the event loop, so one host that never answers froze the whole server for about 10 seconds per request. It now runs in a thread. Credit: [TheCyberMessi](https://github.com/TheCyberMessi). (GHSA-363x-fqh9-cvp2)
+- **Rejected requests stayed in the monitor (CWE-401, low)**: a `/crawl` request that ended with an HTTP error or a timeout was never removed from the active-request monitor, so memory and `/monitor/requests` grew without limit. Records now end on every exit, and monitor reads are admin-only. Credit: [TheCyberMessi](https://github.com/TheCyberMessi). (GHSA-2prc-jrcf-ccrm)
+- **Unbounded `screenshot_wait_for` (CWE-770, medium)**: the 0.9.5 delay caps did not cover `screenshot_wait_for`, and `/screenshot` skipped the untrusted clamps, so 40 requests could hold every browser page. It is now capped at 60 seconds and `/screenshot` uses the untrusted loader. Credit: [TheCyberMessi](https://github.com/TheCyberMessi). (GHSA-7628-8pmq-4xhq)
+
+Hardening, no advisory (credit: Siyang Wu, [LeoWSY-hashblue](https://github.com/LeoWSY-hashblue)):
+
+- PDF `batch_size` and `max_redirects` in untrusted bodies are clamped to their class defaults (4 and 5).
+
+All reporters are credited in `SECURITY-CREDITS.md`. GitHub Security Advisories accompany this release.
+
+### Added
+
+- Deep crawl: `BFSDeepCrawlStrategy` and `BestFirstCrawlingStrategy` take a `dispatcher`, and `BestFirstCrawlingStrategy` takes a `batch_size` (default 10, as before). (#2246, discussion #2245, thanks @yashikam19)
+- Docker client: `Crawl4aiDockerClient(api_token=...)` sends `Authorization: Bearer <token>` on every request, for the 0.9 server's `CRAWL4AI_API_TOKEN`. (#2475, issue #2474, thanks @SohamKukreti)
+- PDF: `max_pdf_seconds` (default 300) is a total download and parse time budget. Untrusted bodies are clamped to 300. (#2461, issue #2460, thanks @prassu017)
+
+### Changed
+
+- The default LLM provider is now `openai/gpt-6-luna`, because OpenAI shuts down `gpt-4o` and `gpt-4o-mini` on 14 Jan 2027 (#2584). This applies to `LLMConfig`, the CLI, `LLMTableExtraction`, the adaptive crawler and the Docker server. The shut-down `o1-mini`, `o1-preview`, `o3-mini`, and `o3-mini-high` entries are removed. (#2585)
+- LLM calls no longer send `temperature: 0.01` by default, because `gpt-6-luna` accepts only the default temperature. If you use another model and want the old, near-fixed output, pass `extra_args={"temperature": 0.01}` to your strategy.
 - `crawl4ai-setup` no longer points to Crawl4AI Cloud when the browser install fails. It retries the browser without `--with-deps` (which needs root on Linux), prints the exact command for the system libraries, and exits with code 1 instead of printing "completed". The cloud banner at the end shows only after a successful setup.
 - `crawl4ai-doctor` exits with code 1 when its test crawl fails, counts a blocked page as a failure, and shows no cloud banner.
 - The cloud banner and the blocked line state the current free offer: 1,000 free credits every month.
+- The default User-Agent is a current Chrome string with `(KHTML, like Gecko)`, and an empty `sec-ch-ua` header is never sent. (#2558, issue #2493)
+
+### Fixed
+
+**Crawler and core**
+
+- Browser: the default `chromium` channel is passed again on every OS, so headless runs use full Chromium instead of chrome-headless-shell, and HTTPS-only sites work. If the channel cannot launch, it retries once without it. (#2448, issue #2382)
+- `UserAgentGenerator.generate(browser_type=...)` honors the browser type and returns tokens a real browser of that type sends. (#2576, issue #2566)
+- `BrowserConfig.dump()` leaves out the auto-added `sec-ch-ua` header. (#2473, thanks @SohamKukreti)
+- `CrawlerRunConfig.clone()` keeps `fallback_fetch_function`, `base_url`, `force_viewport_screenshot`, and other fields. (#2385, thanks @Parsiffall1; #2447, issue #2379)
+- Deep crawl: breaking out of a streamed deep crawl early no longer turns the next deep crawl into a single-page crawl. (#2386, issue #2380, thanks @PiUnknown)
+- Cache: failed crawls, and results with a markdown or LLM extraction error, are not cached, so a good copy is kept and a later run retries. With `CacheMode.ENABLED` a failed crawl returns its own error, not a validation error. (#2519, issue #2490; #2523, thanks @GoldArowana; #2559, issue #2520)
+- Scraping: text after a removed element (inline `<link>`, `<style>`, `<noscript>`, excluded tags, images, links, forms, comments) is kept. (#2532, issue #2416)
+- `PruningContentFilter` keeps inline tags inside a kept sentence, so `fit_markdown` no longer loses words from the middle. (#2489, issue #2417)
+- Links and markdown: a relative `<base href>` is resolved against the page URL. (#2552, issue #2550, thanks @HhH666-ux; #2575)
+- `ContentTypeFilter` ignores query strings and fragments when it reads the extension. (#2555, issue #2554, thanks @HhH666-ux)
+- `normalize_url` lowercases only the host, not the userinfo. (#2530, issue #2529, thanks @Steve-20-ai)
+- `format_html` uses a parser name BeautifulSoup knows. (#2553, issue #2551, thanks @HhH666-ux)
+- robots.txt: rules ending in `$` work below Python 3.14, and percent-encoded `%24` and `%2A` stay literal. (#2545, issue #2544; #2578, issue #2577, thanks @adityajai119)
+- Seeder: gzipped sitemaps are detected by their content, not the URL. (#2542, thanks @adityajai119)
+- PDF: URI links are kept in `ScrapingResult.links`, and saved image paths are kept in `ScrapingResult.media`. (#2375, issue #2374, thanks @Hugo-DDT; #2470, issue #2469, thanks @michaelkillgta)
+
+**Docker client**
+
+- Declarative hooks are sent in the 0.9 format, and `crawl()` returns real PDF bytes. (#2485, issue #2483, thanks @SohamKukreti)
+- A `base_url` with a subpath is kept on every request, the client timeout is no longer overwritten by `hooks_timeout`, and non-dict JSON errors are handled. (#2580, issue #2579, thanks @adityajai119)
+
+**Docker server**
+
+- A pooled browser whose process died is replaced instead of being handed out again. (#2429, issue #842, thanks @eastwood-c and @greerso)
+
+### Documentation
+
+- Fixed broken links across the docs site, the dead Discord invite, the MCP auth header, the Docker guide for 0.9.5, and the security contacts. (#2487, #2434, thanks @SohamKukreti)
+- Stats dashboard updated to October 2026. (#2457, thanks @SohamKukreti)
+
+### Tests
+
+- `tests/unit/test_sitemap_bounds.py`, `tests/unit/test_dependency_floors.py`, `tests/unit/test_pdf_download_limits.py`, and `tests/unit/test_untrusted_field_sinks.py`: the library-side security fixes.
+- `deploy/docker/tests/test_security_context_partition.py`, `test_security_hook_scope.py`, `test_security_monitor_scope.py`, `test_security_screenshot_wait.py`, and `test_security_resource_caps.py`: the Docker server fixes.
+- Coverage for the cache, scraping, robots.txt, user agent, and Docker client fixes.
+
+### Breaking Changes
+
+- Library: LLM calls no longer send `temperature=0.01` by default, so output may vary slightly between runs. `extra_args={"temperature": 0.01}` restores it. (#2585)
+- Library: the minimum versions are now `playwright>=1.64.1`, `patchright>=1.64.2`, and `brotli>=1.2.1`.
+- Docker server, untrusted request bodies: list-form schema `type` values with a `regex` step, `browser_mode`, and unknown `DefaultMarkdownGenerator` options are refused with 400. `screenshot_wait_for` is capped at 60 seconds. Chunked bodies over `limits.max_body_bytes` get 413. Monitor reads need an admin token.
+- Docker server: API callers no longer share browser cookies or storage.
 
 ### Crawl4AI Cloud
 

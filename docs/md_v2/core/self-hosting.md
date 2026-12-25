@@ -13,15 +13,6 @@
 > answer with *connection reset* even though the container reports healthy.
 > Every quickstart below therefore starts by setting a token.
 
-!!! tip "Don't want to run the server?"
-    [Crawl4AI Cloud](https://crawl4ai.com/?ref=docs-selfhost) is the same engine, hosted: no Docker, no browsers, one key over HTTPS. Self-hosting stays fully supported. 1,000 free credits every month, no card. [Get a key →](https://crawl4ai.com/?ref=docs-selfhost)
-
-    ```bash
-    curl -X POST https://api.crawl4ai.com/scrape \
-      -H "Authorization: Bearer YOUR_KEY" -H "Content-Type: application/json" \
-      -d '{"url": "https://example.com", "format": "md"}'
-    ```
-
 **Take Control of Your Web Crawling Infrastructure**
 
 Self-hosting Crawl4AI gives you complete control over your web crawling and data extraction pipeline. Unlike cloud-based solutions, you own your data, infrastructure, and destiny.
@@ -89,13 +80,13 @@ Pull and run images directly from Docker Hub without building locally.
 
 #### 1. Pull the Image
 
-Our latest release is `0.9.2`. Images are built with multi-arch manifests, so Docker automatically pulls the correct version for your system.
+Our latest release is `0.9.7`. Images are built with multi-arch manifests, so Docker automatically pulls the correct version for your system.
 
 > 💡 **Note**: The `latest` tag points to the most recent stable version.
 
 ```bash
 # Pull the latest version
-docker pull unclecode/crawl4ai:0.9.2
+docker pull unclecode/crawl4ai:0.9.7
 
 # Or pull using the latest tag
 docker pull unclecode/crawl4ai:latest
@@ -122,7 +113,7 @@ ANTHROPIC_API_KEY=your-anthropic-key
 # GEMINI_API_TOKEN=your-gemini-token
 
 # Optional: Global LLM settings
-# LLM_PROVIDER=openai/gpt-4o-mini
+# LLM_PROVIDER=openai/gpt-6-luna
 # LLM_TEMPERATURE=0.7
 # LLM_BASE_URL=https://api.custom.com/v1
 
@@ -161,6 +152,9 @@ export CRAWL4AI_API_TOKEN="$(openssl rand -hex 32)"
       -e CRAWL4AI_API_TOKEN="$CRAWL4AI_API_TOKEN" \
       unclecode/crawl4ai:latest
     ```
+
+    **Or skip the Docker setup.** No servers, browsers or proxies to run. First crawl in 30 seconds. [Get a free API key →](https://crawl4ai.com/signin/?ref=docs-selfhost-inline){ .c4s-box-btn data-c4s-ev="banner_inline_clicked" }
+    {: .c4s-box .c4s-box-stack }
 
 *   **With LLM support:**
     ```bash
@@ -202,7 +196,7 @@ docker stop crawl4ai && docker rm crawl4ai
 #### Docker Hub Versioning Explained
 
 *   **Image Name:** `unclecode/crawl4ai`
-*   **Tag Format:** `LIBRARY_VERSION[-SUFFIX]` (e.g., `0.9.2`)
+*   **Tag Format:** `LIBRARY_VERSION[-SUFFIX]` (e.g., `0.9.7`)
     *   `LIBRARY_VERSION`: The semantic version of the core `crawl4ai` Python library
     *   `SUFFIX`: Optional tag for release candidates (``) and revisions (`r1`)
 *   **`latest` Tag:** Points to the most recent stable version
@@ -283,7 +277,7 @@ The Docker setup now supports flexible LLM provider configuration through a hier
    LLM_BASE_URL=https://api.proxy.com/v1
    ```
 
-4. **Config File Default**: Falls back to `config.yml` (default: `openai/gpt-4o-mini`)
+4. **Config File Default**: Falls back to `config.yml` (default: `openai/gpt-6-luna`)
 
 The system automatically selects the appropriate API key based on the provider. LiteLLM handles finding the correct environment variable for each provider (e.g., OPENAI_API_KEY for OpenAI, GEMINI_API_TOKEN for Google Gemini, etc.).
 
@@ -736,7 +730,7 @@ Submit an asynchronous LLM extraction job with optional webhook notification.
 {
   "url": "https://example.com/article",
   "q": "Extract the article title, author, publication date, and main points",
-  "provider": "openai/gpt-4o-mini",
+  "provider": "openai/gpt-6-luna",
   "schema": "{\"title\": \"string\", \"author\": \"string\", \"date\": \"string\", \"points\": [\"string\"]}",
   "cache": false,
   "webhook_config": {
@@ -937,7 +931,7 @@ def submit_llm_job_with_webhook():
         json={
             "url": "https://example.com/article",
             "q": "Extract the article title, author, and main points",
-            "provider": "openai/gpt-4o-mini",
+            "provider": "openai/gpt-6-luna",
             "webhook_config": {
                 "webhook_url": "https://your-app.com/webhook/llm-complete",
                 "webhook_data_in_payload": True,
@@ -2065,7 +2059,7 @@ app:
 
 # Default LLM Configuration
 llm:
-  provider: "openai/gpt-4o-mini"  # Can be overridden by LLM_PROVIDER env var
+  provider: "openai/gpt-6-luna"  # Can be overridden by LLM_PROVIDER env var
   # api_key: sk-...  # If you pass the API key directly (not recommended)
   # temperature and base_url are controlled via environment variables or request parameters
 
