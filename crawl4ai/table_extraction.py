@@ -11,7 +11,7 @@ from lxml import etree
 import re
 import json
 from .types import LLMConfig, create_llm_config
-from .utils import perform_completion_with_backoff, sanitize_html
+from .utils import llm_sampling_args, perform_completion_with_backoff, sanitize_html
 from .config import DEFAULT_PROVIDER
 import os
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -847,7 +847,7 @@ Return only a JSON array of extracted tables following the specified format."""
                     base_delay=self.llm_config.backoff_base_delay,
                     max_attempts=self.llm_config.backoff_max_attempts,
                     exponential_factor=self.llm_config.backoff_exponential_factor,
-                    extra_args=self.extra_args
+                    extra_args={**llm_sampling_args(self.llm_config), **self.extra_args}
                 )
                 
                 # Parse the response
@@ -1171,7 +1171,7 @@ Return only a JSON array of extracted tables following the specified format."""
                     base_delay=self.llm_config.backoff_base_delay,
                     max_attempts=self.llm_config.backoff_max_attempts,
                     exponential_factor=self.llm_config.backoff_exponential_factor,
-                    extra_args=self.extra_args
+                    extra_args={**llm_sampling_args(self.llm_config), **self.extra_args}
                 )
                 
                 if response and response.choices:

@@ -1848,6 +1848,15 @@ def extract_xml_data(tags, string):
     return data
 
 
+def llm_sampling_args(llm_config) -> dict:
+    """Sampling values set on an LLMConfig, as completion kwargs.
+
+    Unset (None) fields are left out, so no default is ever sent (#2584).
+    """
+    keys = ("temperature", "max_tokens", "top_p", "frequency_penalty", "presence_penalty", "stop", "n")
+    return {k: getattr(llm_config, k) for k in keys if getattr(llm_config, k, None) is not None}
+
+
 def perform_completion_with_backoff(
     provider,
     prompt_with_variables,
