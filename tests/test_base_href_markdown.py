@@ -14,8 +14,7 @@ from crawl4ai.markdown_generation_strategy import DefaultMarkdownGenerator
 PAGE_URL = "https://example.com/app/index.html"
 
 
-def _page(base_href):
-    head = f"<base href='{base_href}'>" if base_href else ""
+def _page(head):
     return (
         f"<html><head>{head}</head>"
         "<body><p>Read the <a href='page.html'>page</a> for more text here.</p></body></html>"
@@ -23,16 +22,26 @@ def _page(base_href):
 
 
 CASES = [
-    ("/sub/", "https://example.com/sub/page.html"),
-    ("sub/", "https://example.com/app/sub/page.html"),
-    ("https://cdn.example.com/docs/", "https://cdn.example.com/docs/page.html"),
-    (None, "https://example.com/app/page.html"),
+    ("<base href='/sub/'>", "https://example.com/sub/page.html"),
+    ("<base href='sub/'>", "https://example.com/app/sub/page.html"),
+    (
+        "<base href='https://cdn.example.com/docs/'>",
+        "https://cdn.example.com/docs/page.html",
+    ),
+    ("", "https://example.com/app/page.html"),
+    ("<base href=sub/ >", "https://example.com/app/sub/page.html"),
+    ("<base href='sub/' data-href='alt/'>", "https://example.com/app/sub/page.html"),
+    ("<base data-href='alt/'>", "https://example.com/app/page.html"),
+    (
+        "<!-- <base href='ignored/'> --><base href='sub/'>",
+        "https://example.com/app/sub/page.html",
+    ),
 ]
 
 
-@pytest.mark.parametrize("base_href, expected", CASES)
+@pytest.mark.parametrize("head, expected", CASES)
 @pytest.mark.parametrize("content_source", ["cleaned_html", "raw_html"])
-def test_markdown_links_use_resolved_base(base_href, expected, content_source):
+def test_markdown_links_use_resolved_base(head, expected, content_source):
     async def run():
         crawler = AsyncWebCrawler()
         config = CrawlerRunConfig(
@@ -40,7 +49,7 @@ def test_markdown_links_use_resolved_base(base_href, expected, content_source):
         )
         return await crawler.aprocess_html(
             url=PAGE_URL,
-            html=_page(base_href),
+            html=_page(head),
             extracted_content=None,
             config=config,
             screenshot_data=None,

@@ -12,6 +12,9 @@ from urllib.parse import urljoin
 
 # from contextlib import nullcontext, asynccontextmanager
 from contextlib import asynccontextmanager
+
+from lxml import etree
+
 from .models import (
     CrawlResult,
     MarkdownGenerationResult,
@@ -55,6 +58,23 @@ from .utils import (
 )
 from .cache_validator import CacheValidator, CacheValidationResult
 from .antibot_detector import is_blocked
+
+
+def _base_href(html: str) -> Optional[str]:
+    """Read the first actual base href, ignoring lookalikes in text and attributes."""
+    if not re.search(r"<base\s", html, re.IGNORECASE):
+        return None
+
+    # The base is usually in the head. Stop there instead of parsing the whole
+    # document again after scraping.
+    parser = etree.HTMLPullParser(events=("start",), tag="base")
+    for offset in range(0, len(html), 4096):
+        parser.feed(html[offset : offset + 4096])
+        for _, element in parser.read_events():
+            href = element.get("href")
+            if href is not None:
+                return href.strip()
+    return None
 
 
 class AsyncWebCrawler:
@@ -903,14 +923,17 @@ class AsyncWebCrawler:
         # if not config.content_filter and not markdown_generator.content_filter:
         #     markdown_generator.content_filter = PruningContentFilter()
 
-        # Extract <base href> from raw HTML before it gets stripped by cleaning.
-        # This ensures relative URLs resolve correctly even with cleaned_html.
         base_url = params.get("base_url") or params.get("redirected_url") or url
-        base_tag_match = re.search(r'<base\s[^>]*href\s*=\s*["\']([^"\']+)["\']', html, re.IGNORECASE)
-        # Skip it when the markdown input still has the tag: html2text applies
-        # it itself, and applying a relative <base> twice doubles its path.
-        if base_tag_match and not re.search(r'<base\s', markdown_input_html, re.IGNORECASE):
-            base_url = urljoin(base_url, base_tag_match.group(1))
+        # html2text handles a retained base itself. Only restore a stripped one,
+        # or a relative base would be applied twice.
+        if markdown_input_html is not html:
+            try:
+                href = _base_href(html)
+                if href and not _base_href(markdown_input_html):
+                    base_url = urljoin(base_url, href)
+            except (etree.ParserError, etree.XMLSyntaxError, ValueError):
+                # Keep the page URL if the document or its base cannot be parsed.
+                pass
 
         markdown_result: MarkdownGenerationResult = (
             markdown_generator.generate_markdown(
