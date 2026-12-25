@@ -98,6 +98,23 @@ check("DataDome captcha delivery",
         </script></body></html>'''),
     True, "DataDome")
 
+# --- Radware Bot Manager ---
+# The site answers with a 302 to validate.perfdrive.com, which serves the
+# captcha with HTTP 200. CrawlResult.status_code carries the first hop (302).
+_RADWARE_CAPTCHA = (
+    '<html><head><title>Radware Captcha Page</title>'
+    '<link rel="stylesheet" href="https://captcha.perfdrive.com/captcha-public/css/shieldsquare_styles.min.css">'
+    '<script async src="https://cdn.perfdrive.com/aperture/aperture.js"></script></head>'
+    '<body><img src="https://captcha.perfdrive.com/captcha-public/images/ss_captcha.png">'
+    '<h1>We apologize for the inconvenience...</h1></body></html>'
+)
+check("Radware Bot Manager captcha (first hop 302)",
+    is_blocked(302, _RADWARE_CAPTCHA),
+    True, "Radware")
+check("Radware Bot Manager captcha (200)",
+    is_blocked(200, _RADWARE_CAPTCHA),
+    True, "Radware")
+
 # --- Imperva/Incapsula ---
 check("Imperva Incapsula Resource",
     is_blocked(403, '<html><body><iframe src="/_Incapsula_Resource?incident_id=123&sess_id=abc"></iframe></body></html>'),
@@ -247,6 +264,15 @@ check("Cloudflare-served normal page with footer",
         '<h1>Welcome to Our Site</h1>' +
         '<p>This is a normal page served through Cloudflare CDN.</p>' +
         '<footer>Performance & security by Cloudflare</footer>' +
+        '<p>' + 'Normal content. ' * 500 + '</p>' +
+        '</body></html>'),
+    False)
+
+# --- Radware-protected normal pages (sensor script only, not blocked!) ---
+check("Radware-protected normal page with sensor script",
+    is_blocked(200, '<html><head>' +
+        '<script async src="https://cdn.perfdrive.com/aperture/aperture.js"></script></head>' +
+        '<body><h1>Welcome to Our Site</h1>' +
         '<p>' + 'Normal content. ' * 500 + '</p>' +
         '</body></html>'),
     False)
