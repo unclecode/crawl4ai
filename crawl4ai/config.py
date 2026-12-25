@@ -49,7 +49,7 @@ IMAGE_DESCRIPTION_MIN_WORD_THRESHOLD = 1
 # wrapper; without a bound every media element carries a copy of the whole page.
 IMAGE_DESCRIPTION_MAX_LENGTH = 500
 
-IMPORTANT_ATTRS = ["src", "href", "alt", "title", "width", "height", "class", "id", "rowspan", "colspan"]
+IMPORTANT_ATTRS = ["src", "href", "alt", "title", "width", "height", "class", "id", "rowspan", "colspan", "start"]
 ONLY_TEXT_ELIGIBLE_TAGS = [
     "b",
     "i",
