@@ -3237,12 +3237,8 @@ def preprocess_html_for_schema(html_content, text_threshold=100, attr_value_thre
             'video', 'audio', 'source', 'track', 'map', 'area'
         ]
         
-        # Remove unwanted elements
-        for tag in tags_to_remove:
-            elements = tree.xpath(f'//{tag}')
-            for element in elements:
-                if element.getparent() is not None:
-                    element.getparent().remove(element)
+        # Remove unwanted elements, but keep the text after each one (its .tail)
+        etree.strip_elements(tree, *tags_to_remove, with_tail=False)
         
         # 3. Process remaining elements to clean attributes and truncate text
         for element in tree.iter():
@@ -3296,7 +3292,20 @@ def preprocess_html_for_schema(html_content, text_threshold=100, attr_value_thre
             sig = (el.tag, cls, h.intdigest())             # tuple cheaper & hashable
 
             # ── first seen? keep – else drop ─────────────
-            if sig in seen and parent is not None:
+            # remove() also deletes the text after the element (its .tail), so a
+            # repeated icon or label stays when text follows it.
+            if sig in seen and not (el.tail and el.tail.strip()):
+                # Blanks in or after the element may be all that separates the words
+                # around it, so leave one unless there is a blank already.
+                gap = "".join(el.itertext()) + (el.tail or "")
+                prev = el.getprevious()
+                before = (parent.text if prev is None else prev.tail) or ""
+                if re.search(r"\s", gap) and not before[-1:].isspace():
+                    blank = "\n" if "\n" in gap else " "
+                    if prev is None:
+                        parent.text = before + blank
+                    else:
+                        prev.tail = before + blank
                 parent.remove(el)                           # duplicate
             else:
                 seen[sig] = None
