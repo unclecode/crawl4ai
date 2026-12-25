@@ -8,10 +8,10 @@ from pathlib import Path
 from typing import Optional, List
 import json
 import asyncio
-from urllib.parse import urljoin
 
 # from contextlib import nullcontext, asynccontextmanager
 from contextlib import asynccontextmanager
+from .html2text.utils import resolve_url
 from .models import (
     CrawlResult,
     MarkdownGenerationResult,
@@ -930,7 +930,7 @@ class AsyncWebCrawler:
         # Skip it when the markdown input still has the tag: html2text applies
         # it itself, and applying a relative <base> twice doubles its path.
         if base_tag_match and not re.search(r'<base\s', markdown_input_html, re.IGNORECASE):
-            base_url = urljoin(base_url, base_tag_match.group(1))
+            base_url = resolve_url(base_url, base_tag_match.group(1), fallback=base_url)
 
         markdown_result: MarkdownGenerationResult = (
             markdown_generator.generate_markdown(

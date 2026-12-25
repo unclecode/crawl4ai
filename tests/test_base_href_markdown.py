@@ -26,6 +26,7 @@ CASES = [
     ("/sub/", "https://example.com/sub/page.html"),
     ("sub/", "https://example.com/app/sub/page.html"),
     ("https://cdn.example.com/docs/", "https://cdn.example.com/docs/page.html"),
+    ("//[broken", "https://example.com/app/page.html"),
     (None, "https://example.com/app/page.html"),
 ]
 
