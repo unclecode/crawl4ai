@@ -1012,11 +1012,12 @@ class LLMContentFilter(RelevantContentFilter):
     
     def __setattr__(self, name, value):
         """Handle attribute setting."""
-        # TODO: Planning to set properties dynamically based on the __init__ signature
-        sig = inspect.signature(self.__init__)
-        all_params = sig.parameters  # Dictionary of parameter names and their details
-
-        if name in self._UNWANTED_PROPS and value is not all_params[name].default:
+        # Runs on every attribute set: read the __init__ signature (slow) only
+        # for the deprecated names that need its defaults.
+        if (
+            name in self._UNWANTED_PROPS
+            and value is not inspect.signature(self.__init__).parameters[name].default
+        ):
             raise AttributeError(f"Setting '{name}' is deprecated. {self._UNWANTED_PROPS[name]}")
         
         super().__setattr__(name, value)  
