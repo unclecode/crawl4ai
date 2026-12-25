@@ -545,11 +545,21 @@ class BM25ContentFilter(RelevantContentFilter):
         raw_query = _tokenize_bm25_text(query)
 
         if self.use_stemming:
+            # Snowball stemming is pure Python and most of BM25's time; a page
+            # repeats the same words many times, so stem each word once per call.
+            stems = {}
+
+            def stem(token):
+                stemmed = stems.get(token)
+                if stemmed is None:
+                    stemmed = stems[token] = self.stemmer.stemWord(token)
+                return stemmed
+
             tokenized_corpus = [
                 _clean_bm25_tokens(
                     [
                         (
-                            self.stemmer.stemWord(token) if not is_cjk else token,
+                            stem(token) if not is_cjk else token,
                             is_cjk,
                         )
                         for token, is_cjk in doc
@@ -559,7 +569,7 @@ class BM25ContentFilter(RelevantContentFilter):
             ]
             tokenized_query = _clean_bm25_tokens(
                 [
-                    (self.stemmer.stemWord(token) if not is_cjk else token, is_cjk)
+                    (stem(token) if not is_cjk else token, is_cjk)
                     for token, is_cjk in raw_query
                 ]
             )
