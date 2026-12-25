@@ -210,6 +210,13 @@ class HTML2Text(html.parser.HTMLParser):
     def handle_endtag(self, tag: str) -> None:
         self.handle_tag(tag, {}, start=False)
 
+    def _format_link_destination(self, href: str, *, escape: bool = False) -> str:
+        url = resolve_url(self.baseurl, href)
+        if self.protect_links:
+            url = url.replace("\\", "\\\\").replace("<", "\\<").replace(">", "\\>")
+            return f"<{url}>"
+        return escape_md(url) if escape else url
+
     def previousIndex(self, attrs: Dict[str, Optional[str]]) -> Optional[int]:
         """
         :type attrs: dict
@@ -514,9 +521,9 @@ class HTML2Text(html.parser.HTMLParser):
             self.quote = not self.quote
 
         def link_url(self: HTML2Text, link: str, title: str = "") -> None:
-            url = resolve_url(self.baseurl, link)
+            url = self._format_link_destination(link, escape=True)
             title = ' "{}"'.format(title) if title.strip() else ""
-            self.o("]({url}{title})".format(url=escape_md(url), title=title))
+            self.o("]({url}{title})".format(url=url, title=title))
 
         if tag == "a" and not self.ignore_links:
             if start:
@@ -532,8 +539,6 @@ class HTML2Text(html.parser.HTMLParser):
                     self.astack.append(attrs)
                     self.maybe_automatic_link = attrs["href"]
                     self.empty_link = True
-                    if self.protect_links:
-                        attrs["href"] = "<" + attrs["href"] + ">"
                 else:
                     self.astack.append(None)
             else:
@@ -897,7 +902,7 @@ class HTML2Text(html.parser.HTMLParser):
                             "   ["
                             + str(link.count)
                             + "]: "
-                            + resolve_url(self.baseurl, link.attrs["href"])
+                            + self._format_link_destination(link.attrs["href"])
                         )
                         if "title" in link.attrs and link.attrs["title"] is not None:
                             # Keep decoded titles inside a single reference definition.
