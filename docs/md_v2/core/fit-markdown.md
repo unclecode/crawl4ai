@@ -94,6 +94,7 @@ if __name__ == "__main__":
   - `"fixed"` → each node must exceed `threshold` (0–1).  
   - `"dynamic"` → node scoring adjusts according to tag type, text/link density, etc.  
 - **`threshold`** (float, default ~0.48): The base or “anchor” cutoff.  
+- **`preserve_tags`** / **`preserve_classes`** (list): HTML tags and CSS classes to keep whatever their score. They also win over the tags that Pruning removes by default, so `preserve_tags=["footer"]` keeps the footers. An element is still lost when a parent is removed: for example a `<nav>` in a removed `<header>`, or in a block with a low score.  
 
 **Algorithmic Factors**:
 

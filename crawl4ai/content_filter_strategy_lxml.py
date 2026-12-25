@@ -134,6 +134,8 @@ class PruningContentFilterLXML(PruningContentFilter):
         min_word_threshold: int = None,
         threshold_type: str = "fixed",
         threshold: float = 0.48,
+        preserve_classes: list = None,
+        preserve_tags: list = None,
     ):
         # Mirror PruningContentFilter's explicit signature (rather than
         # *args/**kwargs) so config (de)serialization can introspect and
@@ -143,6 +145,8 @@ class PruningContentFilterLXML(PruningContentFilter):
             min_word_threshold=min_word_threshold,
             threshold_type=threshold_type,
             threshold=threshold,
+            preserve_classes=preserve_classes,
+            preserve_tags=preserve_tags,
         )
         # word count is only needed when a min-word threshold is active; skip
         # the per-fragment space counting otherwise.
@@ -167,7 +171,8 @@ class PruningContentFilterLXML(PruningContentFilter):
         # Metrics are computed on the *un-stripped* tree so that text which
         # surrounds soon-to-be-removed nodes is measured as separate fragments
         # (matching BeautifulSoup's decompose semantics).
-        metrics = self._compute_metrics(body)
+        keep = self._preserved_excluded(body)
+        metrics = self._compute_metrics(body, keep)
 
         # Now physically drop comments and unwanted tags. ``with_tail=False``
         # keeps the text that followed them (merged into the previous sibling /
@@ -175,21 +180,29 @@ class PruningContentFilterLXML(PruningContentFilter):
         # BeautifulSoup decompose would leave it.
         etree.strip_elements(body, etree.Comment, with_tail=False)
         if self.excluded_tags:
-            etree.strip_elements(body, *self.excluded_tags, with_tail=False)
+            if keep:
+                # Same removal as strip_elements, minus the whitelisted elements.
+                for el in list(body.iter(*self.excluded_tags)):
+                    if el not in keep and el.getparent() is not None:
+                        el.drop_tree()
+            else:
+                etree.strip_elements(body, *self.excluded_tags, with_tail=False)
 
         body_metrics = metrics.get(body)
         if body_metrics is None:
             return []
 
         # The original scores the body itself first; if it fails, the whole
-        # body is decomposed and nothing is returned.
-        if self._should_remove(body, body_metrics, metrics):
+        # body is decomposed and nothing is returned. A preserved node keeps
+        # its whole subtree, the body too.
+        body_preserved = self._is_preserved(body)
+        if not body_preserved and self._should_remove(body, body_metrics, metrics):
             return []
 
         # Top-down pass: a node survives only if it and every ancestor up to
         # body pass the threshold. Iterative (explicit stack) to avoid Python
         # recursion limits on deeply nested documents.
-        stack = [body]
+        stack = [] if body_preserved else [body]
         while stack:
             node = stack.pop()
             in_sentence = bool((node.text or "").strip()) or any(
@@ -199,6 +212,8 @@ class PruningContentFilterLXML(PruningContentFilter):
                 if not isinstance(child.tag, str):
                     continue
                 if in_sentence and child.tag in self.inline_tags:
+                    continue
+                if self._is_preserved(child):
                     continue
                 child_metrics = metrics.get(child)
                 if child_metrics is None or self._should_remove(child, child_metrics, metrics):
@@ -216,10 +231,24 @@ class PruningContentFilterLXML(PruningContentFilter):
                 blocks.append(lhtml.tostring(el, encoding="unicode", with_tail=False))
         return blocks
 
+    def _is_preserved(self, node) -> bool:
+        """Check if an lxml element matches the preserve whitelist."""
+        if node.tag in self.preserve_tags:
+            return True
+        return bool(self.preserve_classes) and not self.preserve_classes.isdisjoint(
+            node.get("class", "").split()
+        )
+
+    def _preserved_excluded(self, body) -> set:
+        """The whitelisted elements with an excluded tag: scored, not removed."""
+        if not self.excluded_tags or not (self.preserve_tags or self.preserve_classes):
+            return set()
+        return {el for el in body.iter(*self.excluded_tags) if self._is_preserved(el)}
+
     # ------------------------------------------------------------------ #
     # Metrics (single bottom-up pass)
     # ------------------------------------------------------------------ #
-    def _compute_metrics(self, body) -> Dict[object, _NodeMetrics]:
+    def _compute_metrics(self, body, keep=frozenset()) -> Dict[object, _NodeMetrics]:
         """Compute and cache metrics for ``body`` and every descendant element,
         skipping the interior of excluded subtrees (they will be removed).
 
@@ -240,7 +269,7 @@ class PruningContentFilterLXML(PruningContentFilter):
             nodes.append(el)
             for child in el:
                 ct = child.tag
-                if isinstance(ct, str) and ct not in excluded:
+                if isinstance(ct, str) and (ct not in excluded or child in keep):
                     stack.append(child)
 
         for el in reversed(nodes):
@@ -264,7 +293,9 @@ class PruningContentFilterLXML(PruningContentFilter):
 
             for child in el:
                 ct = child.tag
-                kept_element = isinstance(ct, str) and ct not in excluded
+                kept_element = isinstance(ct, str) and (
+                    ct not in excluded or child in keep
+                )
 
                 if kept_element:
                     cm = metrics[child]
