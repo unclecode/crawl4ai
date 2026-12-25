@@ -204,7 +204,7 @@ def test_deep_crawl_allowed_with_opt_in(monkeypatch):
     assert cfg.deep_crawl_strategy.max_pages == 50
 
 
-@pytest.mark.parametrize("pattern", ["^(a+)+$", "tag*x"])
+@pytest.mark.parametrize("pattern", ["^(a+)+$", "tag*x", "*.{png,jpg}", "*{.a://,b}(x+)+*"])
 def test_deep_crawl_unsafe_pattern_refused(monkeypatch, pattern):
     monkeypatch.setenv("CRAWL4AI_ALLOW_DEEP_CRAWL", "true")
     chain = {"type": "FilterChain", "params": {"filters": [

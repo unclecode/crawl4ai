@@ -161,8 +161,25 @@ class URLPatternFilter(URLFilter):
         self._path_patterns = []
 
         for pattern in patterns:
-            pattern_type = self._categorize_pattern(pattern)
-            self._add_pattern(pattern, pattern_type)
+            for glob in self._expand_glob(pattern):
+                self._add_pattern(glob, self._categorize_pattern(glob))
+
+    def _expand_glob(self, pattern: Union[str, Pattern]) -> List[Union[str, Pattern]]:
+        """Expand {a,b} into one glob per alternative and read ** as *, which also matches "/"."""
+        if (
+            not isinstance(pattern, str)
+            or self._categorize_pattern(pattern) == self.PATTERN_TYPES["REGEX"]
+        ):
+            return [pattern]
+        braces = re.search(r"\{([^{}]*,[^{}]*)\}", pattern)
+        if not braces:
+            return [re.sub(r"\*{2,}", "*", pattern)]
+        head, tail = pattern[: braces.start()], pattern[braces.end() :]
+        return [
+            glob
+            for option in braces.group(1).split(",")
+            for glob in self._expand_glob(head + option + tail)
+        ]
 
     def _categorize_pattern(self, pattern: str) -> int:
         """Categorize pattern for specialized handling"""
@@ -201,16 +218,6 @@ class URLPatternFilter(URLFilter):
             self._domain_patterns.append(re.compile(pattern.replace("*.", r"[^/]+\.")))
         else:
             if isinstance(pattern, str):
-                # Handle complex glob patterns
-                if "**" in pattern:
-                    pattern = pattern.replace("**", ".*")
-                if "{" in pattern:
-                    # Convert {a,b} to (a|b)
-                    pattern = re.sub(
-                        r"\{([^}]+)\}",
-                        lambda m: f'({"|".join(m.group(1).split(","))})',
-                        pattern,
-                    )
                 # A leading * already matches any prefix; \A stops search() retrying every offset.
                 pattern = ("\\A" if pattern.startswith("*") else "") + fnmatch.translate(pattern)
             self._path_patterns.append(
