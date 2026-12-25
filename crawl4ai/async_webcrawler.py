@@ -283,7 +283,6 @@ class AsyncWebCrawler:
                 cached_result: CrawlResult = None
                 screenshot_data = None
                 pdf_data = None
-                extracted_content = None
                 start_time = time.perf_counter()
 
                 # Try to get cached result if appropriate
@@ -340,14 +339,6 @@ class AsyncWebCrawler:
 
                 if cached_result:
                     html = sanitize_input_encode(cached_result.html)
-                    extracted_content = sanitize_input_encode(
-                        cached_result.extracted_content or ""
-                    )
-                    extracted_content = (
-                        None
-                        if not extracted_content or extracted_content == "[]"
-                        else extracted_content
-                    )
                     # If screenshot is requested but its not in cache, then set cache_result to None
                     screenshot_data = cached_result.screenshot
                     pdf_data = cached_result.pdf
@@ -491,7 +482,7 @@ class AsyncWebCrawler:
 
                                 crawl_result = await self.aprocess_html(
                                     url=url, html=html,
-                                    extracted_content=extracted_content,
+                                    extracted_content=None,
                                     config=config,
                                     screenshot_data=screenshot_data,
                                     pdf_data=pdf_data,
@@ -589,7 +580,7 @@ class AsyncWebCrawler:
                                         crawl_result = await self.aprocess_html(
                                             url=url,
                                             html=_sanitized_html,
-                                            extracted_content=extracted_content,
+                                            extracted_content=None,
                                             config=config,
                                             screenshot_data=None,
                                             pdf_data=None,
