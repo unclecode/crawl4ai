@@ -658,8 +658,10 @@ class PruningContentFilter(RelevantContentFilter):
             min_word_threshold (int): Minimum word threshold for filtering (optional).
             threshold_type (str): Threshold type for dynamic threshold (default: 'fixed').
             threshold (float): Fixed threshold value (default: 0.48).
-            preserve_classes (list): CSS class names to always keep regardless of score (optional).
-            preserve_tags (list): HTML tag names to always keep regardless of score (optional).
+            preserve_classes (list): CSS class names to always keep regardless of score, also on tags that
+                are removed by default, e.g. <nav> or <footer> (optional).
+            preserve_tags (list): HTML tag names to always keep regardless of score, also ones that are
+                removed by default (optional).
         """
         super().__init__(None)
         # Deprecation: the BeautifulSoup engine is superseded by the lxml one.
@@ -807,9 +809,12 @@ class PruningContentFilter(RelevantContentFilter):
             element.extract()
 
     def _remove_unwanted_tags(self, soup):
-        """Removes unwanted tags"""
+        """Removes unwanted tags, except the ones on the preserve whitelist"""
         for tag in self.excluded_tags:
             for element in soup.find_all(tag):
+                # Already gone with an excluded parent (<nav><nav>): it has no attrs left.
+                if element.decomposed or self._is_preserved(element):
+                    continue
                 element.decompose()
 
     def _is_preserved(self, node):

@@ -201,14 +201,13 @@ class TestCombined:
         assert "alice" in combined
         assert "Apr 6, 2026" in combined
 
-    def test_whitelist_does_not_override_excluded_tags(self):
-        """Nav/footer/header are removed before pruning — whitelist can't save them."""
+    def test_whitelist_overrides_excluded_tags(self):
+        """A whitelisted nav is kept, the other excluded tags are still removed (#2125)."""
         f = PruningContentFilter(preserve_tags=["nav"])
         result = f.filter_content(GITHUB_COMMENT_HTML)
         combined = " ".join(result)
-        # nav is in excluded_tags and removed before pruning runs
-        # preserve_tags only affects the pruning phase
-        # This is expected — excluded_tags are structural boilerplate
+        assert "Home" in combined
+        assert "Copyright 2026" not in combined
 
 
 # ── _is_preserved method ─────────────────────────────────────────────────
