@@ -15,6 +15,7 @@ from mcp.server.sse import SseServerTransport
 import mcp.types as t
 from mcp.server.lowlevel.server import Server, NotificationOptions
 from mcp.server.models import InitializationOptions
+from mcp.shared.message import SessionMessage
 
 # ── opt‑in decorators ───────────────────────────────────────────
 def mcp_resource(name: str | None = None):
@@ -204,35 +205,39 @@ def attach_mcp(
         c2s_send, c2s_recv = anyio.create_memory_object_stream(100)
         s2c_send, s2c_recv = anyio.create_memory_object_stream(100)
 
-        from pydantic import TypeAdapter
-        from mcp.types import JSONRPCMessage
-        adapter = TypeAdapter(JSONRPCMessage)
-
         init_done = anyio.Event()
+
+        async def receive_message() -> SessionMessage:
+            # Only JSON-RPC travels on the wire. The SDK streams use SessionMessage.
+            payload = await ws.receive_text()
+            return SessionMessage(t.JSONRPCMessage.model_validate_json(payload))
 
         async def srv_to_ws():
             first = True 
             try:
                 async for msg in s2c_recv:
-                    await ws.send_json(msg.model_dump())
+                    await ws.send_text(
+                        msg.message.model_dump_json(by_alias=True, exclude_none=True)
+                    )
                     if first:
                         init_done.set()
                         first = False
+            except WebSocketDisconnect:
+                # The reader may still be waiting for the initialize reply.
+                tg.cancel_scope.cancel()
             finally:
                 # make sure cleanup survives TaskGroup cancellation
                 with anyio.CancelScope(shield=True):
-                    with suppress(RuntimeError):       # idempotent close
+                    with suppress(RuntimeError, WebSocketDisconnect):
                         await ws.close()
 
         async def ws_to_srv():
             try:
                 # 1st frame is always "initialize"
-                first = adapter.validate_python(await ws.receive_json())
-                await c2s_send.send(first)
+                await c2s_send.send(await receive_message())
                 await init_done.wait()          # block until server ready
                 while True:
-                    data = await ws.receive_json()
-                    await c2s_send.send(adapter.validate_python(data))
+                    await c2s_send.send(await receive_message())
             except WebSocketDisconnect:
                 await c2s_send.aclose()
 
