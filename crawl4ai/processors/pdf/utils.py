@@ -67,6 +67,38 @@ def paeth_predictor(a, b, c):
 
 import re
 import html
+import string
+
+_EDGE_PUNCTUATION = string.punctuation + "“”‘’"
+
+def _hyphenated_words(text):
+    """Lowercased words of the page that are written with a hyphen."""
+    return {w.strip(_EDGE_PUNCTUATION).lower() for w in text.split() if '-' in w}
+
+def _join_lines(lines, hyphenated):
+    """Join the stripped lines of a paragraph, closing up words broken at a line end.
+
+    "infor-" + "mation" loses its hyphen when a letter precedes it and a lowercase
+    letter follows. The hyphen stays if the first part already has one
+    ("state-of-the-" + "art") or `hyphenated` has the whole word. Otherwise
+    ("2493-" + "2537", "GPT-" + "3") the parts are joined with the hyphen. A hyphen
+    after a space, or in a word starting with one (page number "-12-"), is text.
+    """
+    parts = []
+    for line, following in zip(lines, lines[1:] + ['']):
+        head = line.split()[-1]
+        if not (line.endswith('-') and head[0] != '-' and head[-2].isalnum() and following[:1].isalnum()):
+            parts.append(line + ' ')
+            continue
+        word = head + following.split()[0]
+        broken_word = (
+            head[-2].isalpha()
+            and following[0].islower()
+            and '-' not in head[:-1]
+            and word.strip(_EDGE_PUNCTUATION).lower() not in hyphenated
+        )
+        parts.append(line[:-1] if broken_word else line)
+    return ''.join(parts)
 
 def clean_pdf_text_to_html(page_number, text):
     # Decode Unicode escapes and handle surrogate pairs
@@ -80,6 +112,7 @@ def clean_pdf_text_to_html(page_number, text):
     # decoded = re.sub(r'\.\n', '.\n\n', decoded)
     # decoded = re.sub(r'\.\n', '<|break|>', decoded)
     lines = decoded.split('\n')
+    hyphenated = _hyphenated_words(decoded)
     output = []
     current_paragraph = []
     in_header = False
@@ -94,7 +127,7 @@ def clean_pdf_text_to_html(page_number, text):
     
     def flush_paragraph():
         if current_paragraph:
-            para = ' '.join(current_paragraph)
+            para = _join_lines(current_paragraph, hyphenated)
             para = re.sub(r'\s+', ' ', para).strip()
             if para:
                 # Paragraph text comes verbatim from the PDF and is attacker-
@@ -186,11 +219,7 @@ def clean_pdf_text_to_html(page_number, text):
             output.append(f'<blockquote><p>{escaped_line}</p></blockquote>')
             continue
             
-        # Handle hyphenated words
-        if line.endswith('-'):
-            current_paragraph.append(line[:-1].strip())
-        else:
-            current_paragraph.append(line)
+        current_paragraph.append(line)
             
         # Handle paragraph breaks after headers
         if in_header and not line.endswith(('.', '!', '?')):
@@ -208,8 +237,7 @@ def clean_pdf_text_to_html(page_number, text):
     # Fix escaped characters
     html_output = html_output.replace('\\ud835', '').replace('\\u2020', '†')
     
-    # Remove leftover hyphens and fix spacing
-    html_output = re.sub(r'\s+-\s+', '', html_output)
+    # Fix punctuation spacing
     html_output = re.sub(r'\s+([.,!?)])', r'\1', html_output)
     
     return html_output
@@ -225,6 +253,7 @@ def clean_pdf_text(page_number, text):
     article_title_detected = False
     decoded = re.sub(r'\.\n', '.\n\n', decoded)
     lines = decoded.split('\n')
+    hyphenated = _hyphenated_words(decoded)
     output = []
     current_paragraph = []
     in_header = False
@@ -239,7 +268,7 @@ def clean_pdf_text(page_number, text):
     
     def flush_paragraph():
         if current_paragraph:
-            para = ' '.join(current_paragraph)
+            para = _join_lines(current_paragraph, hyphenated)
             para = re.sub(r'\s+', ' ', para).strip()
             if para:
                 output.append(para)
@@ -324,11 +353,7 @@ def clean_pdf_text(page_number, text):
             output.append(f'> {line}')
             continue
             
-        # Handle hyphenated words
-        if line.endswith('-'):
-            current_paragraph.append(line[:-1].strip())
-        else:
-            current_paragraph.append(line)
+        current_paragraph.append(line)
             
         # Handle paragraph breaks after headers
         if in_header and not line.endswith(('.', '!', '?')):
@@ -346,9 +371,8 @@ def clean_pdf_text(page_number, text):
     # Fix escaped characters
     markdown = markdown.replace('\\ud835', '').replace('\\u2020', '†')
     
-    # Remove leftover hyphens and fix spacing
-    markdown = re.sub(r'\s+-\s+', '', markdown)  # Join hyphenated words
-    markdown = re.sub(r'\s+([.,!?)])', r'\1', markdown)  # Fix punctuation spacing
+    # Fix punctuation spacing
+    markdown = re.sub(r'\s+([.,!?)])', r'\1', markdown)
     
     
     return markdown
