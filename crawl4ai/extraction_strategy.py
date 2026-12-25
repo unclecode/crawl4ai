@@ -2629,7 +2629,15 @@ class RegexExtractionStrategy(ExtractionStrategy):
         "postal_us":       r"\b\d{5}(?:-\d{4})?\b",
         "postal_uk":       r"\b[A-Z]{1,2}\d[A-Z\d]? ?\d[A-Z]{2}\b",
         "html_color_hex":  r"#[0-9A-Fa-f]{6}\b",
-        "twitter_handle":  r"@[\w]{1,15}",
+        "twitter_handle": (
+            # Match @ first so the engine can skip text without mentions.
+            r"@"
+            # Allow non-ASCII text and the RT prefix right before a mention.
+            r"(?a:(?<![\w@]@)|(?<=\bRT@))"
+            # Those prefixes can also be part of an email, e.g. rt@example.org.
+            r"(?!(?<=[\w.+-]@)[\w-]+\.\w)"
+            r"\w{1,15}(?![\w@])"
+        ),
         "hashtag":         r"#[\w-]+",
         "mac_addr":        r"(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}",
         "iban":            r"[A-Z]{2}\d{2}[A-Z0-9]{11,30}",
