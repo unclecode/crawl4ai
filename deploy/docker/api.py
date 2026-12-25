@@ -558,10 +558,8 @@ async def create_new_task(
     if owner:
         task_data["owner"] = owner
 
-    # Store webhook config if provided
-    if webhook_config:
-        task_data["webhook_config"] = json.dumps(webhook_config)
-
+    # webhook_config is not stored: it can hold the caller's secrets, and the
+    # job gets it in memory.
     await hset_with_ttl(redis, f"task:{task_id}", task_data, config)
 
     try:
@@ -1144,10 +1142,8 @@ async def handle_crawl_job(
     if owner:
         task_data["owner"] = owner
 
-    # Store webhook config if provided
-    if webhook_config:
-        task_data["webhook_config"] = json.dumps(webhook_config)
-
+    # webhook_config is not stored: it can hold the caller's secrets, and the
+    # job gets it in memory.
     await hset_with_ttl(redis, f"task:{task_id}", task_data, config)
 
     # Initialize webhook service
