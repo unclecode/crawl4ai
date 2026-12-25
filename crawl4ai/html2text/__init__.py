@@ -33,6 +33,9 @@ _VOID_TAGS = frozenset(
     "area base br col embed hr img input link meta param source track wbr".split()
 )
 
+# Tags whose start writes a mark in front of the text.
+_INLINE_MARK_TAGS = frozenset("a b code del em i img kbd q s strike strong tt u".split())
+
 
 # TODO:
 # Support decoded entities with UNIFIABLE.
@@ -141,6 +144,8 @@ class HTML2Text(html.parser.HTMLParser):
         self.baseurl = baseurl
         self.stressed = False
         self.preceding_stressed = False
+        # A block ended or started where no line break can be written
+        self.block_gap = False
         self.preceding_data = ""
         self.current_tag = ""
 
@@ -338,6 +343,9 @@ class HTML2Text(html.parser.HTMLParser):
             self.maybe_automatic_link = None
             self.empty_link = False
 
+        if start and tag in _INLINE_MARK_TAGS:
+            self.apply_block_gap()
+
         if self.google_doc:
             # the attrs parameter is empty for a closing tag. in addition, we
             # need the attributes of the parent nodes in order to get a
@@ -359,6 +367,7 @@ class HTML2Text(html.parser.HTMLParser):
         if hn(tag):
             # check if nh is inside of an 'a' tag (incorrect but found in the wild)
             if self.astack:
+                self.block_gap = True
                 if start:
                     self.inheader = True
                     # are inside link name, so only add '#' if it can appear before '['
@@ -386,10 +395,10 @@ class HTML2Text(html.parser.HTMLParser):
                     self.p()
                 else:
                     self.soft_br()
-            elif self.astack:
-                pass
-            elif self.split_next_td:
-                pass
+            elif self.astack or self.split_next_td:
+                # a line break would break up the link name or the table row
+                if self.maybe_automatic_link is None:  # not before the link name
+                    self.block_gap = True
             else:
                 self.p()
 
@@ -519,6 +528,8 @@ class HTML2Text(html.parser.HTMLParser):
             self.o("]({url}{title})".format(url=escape_md(url), title=title))
 
         if tag == "a" and not self.ignore_links:
+            if not start:
+                self.block_gap = False
             if start:
                 self.inside_link = True
                 if (
@@ -922,11 +933,25 @@ class HTML2Text(html.parser.HTMLParser):
             self.out(data)
             self.outcount += 1
 
+    def apply_block_gap(self) -> None:
+        """Separate the next output from the block before it with a space."""
+        if not self.block_gap:
+            return
+        self.block_gap = False
+        last = self.outtextlist[-1] if self.outtextlist else ""
+        # Not at the start of a link name, or right after an opening mark
+        if last and last != "[" and not last[-1].isspace() and not self.stressed:
+            self.space = True
+            self.preceding_data += " "
+
     def handle_data(self, data: str, entity_char: bool = False) -> None:
         if not data:
             # Data may be empty for some HTML entities. For example,
             # LEFT-TO-RIGHT MARK.
             return
+
+        if data.strip():
+            self.apply_block_gap()
 
         if self.stressed:
             data = data.strip()
@@ -1196,6 +1221,7 @@ class CustomHTML2Text(HTML2Text):
                 # Ignore code tags inside pre blocks if handle_code_in_pre is False
                 return
             if start:
+                self.apply_block_gap()
                 if not self.inside_link:
                     self.o("`")  # Only output backtick if not inside a link
                 self.inside_code = True
