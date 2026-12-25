@@ -190,8 +190,10 @@ class PruningContentFilterLXML(PruningContentFilter):
         # body pass the threshold. Iterative (explicit stack) to avoid Python
         # recursion limits on deeply nested documents.
         stack = [body]
+        grid = set()  # rows and cells of kept data tables: never scored themselves
         while stack:
             node = stack.pop()
+            grid.update(self._data_table_parts(node))
             in_sentence = bool((node.text or "").strip()) or any(
                 (c.tail or "").strip() for c in node
             )
@@ -199,6 +201,9 @@ class PruningContentFilterLXML(PruningContentFilter):
                 if not isinstance(child.tag, str):
                     continue
                 if in_sentence and child.tag in self.inline_tags:
+                    continue
+                if child in grid:
+                    stack.append(child)
                     continue
                 child_metrics = metrics.get(child)
                 if child_metrics is None or self._should_remove(child, child_metrics, metrics):
@@ -215,6 +220,20 @@ class PruningContentFilterLXML(PruningContentFilter):
             if any(t.strip() for t in el.itertext()):
                 blocks.append(lhtml.tostring(el, encoding="unicode", with_tail=False))
         return blocks
+
+    @staticmethod
+    def _tag_name(node):
+        return getattr(node, "tag", None)  # text from _contents has no tag
+
+    @staticmethod
+    def _contents(node):
+        if node.text:
+            yield node.text
+        for child in node:
+            if isinstance(child.tag, str):
+                yield child
+            if child.tail:
+                yield child.tail
 
     # ------------------------------------------------------------------ #
     # Metrics (single bottom-up pass)

@@ -101,6 +101,7 @@ if __name__ == "__main__":
 - **Link density** – Penalizes sections that are mostly links.  
 - **Tag importance** – e.g., an `<article>` or `<p>` might be more important than a `<div>`.  
 - **Structural context** – If a node is deeply nested or in a suspected sidebar, it might be deprioritized.
+- **Tables** – When a data table is kept, all its rows and cells are kept, so values stay under their column headers. Only the content inside the cells is scored. Tables that lay out a page are pruned cell by cell.
 
 ---
 

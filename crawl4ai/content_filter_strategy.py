@@ -751,6 +751,11 @@ class PruningContentFilter(RelevantContentFilter):
             }
         )
 
+        # Structure of a table: removing one of these moves the cells next to it.
+        self.table_part_tags = frozenset(
+            {"thead", "tbody", "tfoot", "tr", "td", "th", "colgroup", "col"}
+        )
+
     def filter_content(self, html: str, min_word_threshold: int = None) -> List[str]:
         """
         Implements content filtering using pruning algorithm with dynamic threshold.
@@ -864,13 +869,22 @@ class PruningContentFilter(RelevantContentFilter):
         if should_remove:
             node.decompose()
         else:
-            in_sentence = any(
-                isinstance(c, NavigableString) and c.strip() for c in node.children
-            )
-            children = [child for child in node.children if hasattr(child, "name")]
+            # Rows and cells of a kept data table are not scored, only their content.
+            grid = {id(part) for part in self._data_table_parts(node)}
+            children = []
+            parents = [node]
+            while parents:
+                parent = parents.pop()
+                in_sentence = any(
+                    isinstance(c, NavigableString) and c.strip()
+                    for c in parent.children
+                )
+                for child in parent.children:
+                    if id(child) in grid and not self._is_preserved(child):
+                        parents.append(child)
+                    elif not (in_sentence and child.name in self.inline_tags):
+                        children.append(child)
             for child in children:
-                if in_sentence and child.name in self.inline_tags:
-                    continue
                 self._prune_tree(child)
 
     def _compute_composite_score(self, metrics, text_len, tag_len, link_text_len):
@@ -922,6 +936,121 @@ class PruningContentFilter(RelevantContentFilter):
             if self.negative_patterns.match(element_id):
                 class_id_score -= 0.5
         return class_id_score
+
+    # The lxml engine overrides these two, so both share the table check below.
+    @staticmethod
+    def _tag_name(node):
+        return node.name
+
+    @staticmethod
+    def _contents(node):
+        """Child elements and text of ``node``, in document order."""
+        return node.children
+
+    def _data_table_parts(self, node):
+        """
+        Returns the rows, cells and other structure of ``node`` if it is a table
+        of data, and an empty list if it is anything else.
+
+        Old pages also use <table> for the page layout, with menus and sidebars in
+        the cells. Those cells must stay prunable, so a table counts as data only
+        if its shape says so:
+
+        - a <thead> or a row of <th> over the columns, with rows below it. One
+          single row holding page content (see ``_scan_cell``) is a layout.
+        - or a <th> next to a <td>, unless page content is in half of the rows.
+        - or no header at all, but two or more rows with the same number of cells
+          and no page content.
+
+        Without a column header, a table that is nearly all links is a menu.
+        """
+        if self._tag_name(node) != "table":
+            return []
+        if (node.get("role") or "").strip().lower() in ("presentation", "none"):
+            return []
+
+        parts = []
+        rows = []  # (inside <thead>, cells)
+        stack = [(node, False)]
+        while stack:
+            parent, in_head = stack.pop()
+            for child in self._contents(parent):
+                tag = self._tag_name(child)
+                if tag not in self.table_part_tags:
+                    continue
+                parts.append(child)
+                if tag == "tr":
+                    cells = [
+                        c
+                        for c in self._contents(child)
+                        if self._tag_name(c) in ("td", "th")
+                    ]
+                    rows.append((in_head, cells))
+                if tag not in ("td", "th"):
+                    stack.append((child, in_head or tag == "thead"))
+
+        header_width = 0
+        body = []
+        for in_head, cells in rows:
+            data = [c for c in cells if self._tag_name(c) == "td"]
+            if in_head or (len(cells) > 1 and not data):
+                header_width = max(header_width, len(cells))
+            else:
+                body.append((cells, data))
+
+        row_header = False
+        widths = []  # of the rows that hold more than a title or a footer
+        page_rows = link_len = text_len = 0
+        for cells, data in body:
+            row_header = row_header or 0 < len(data) < len(cells)
+            has_page_content = False
+            for cell in cells:
+                is_page, cell_link_len, cell_text_len = self._scan_cell(cell)
+                has_page_content = has_page_content or is_page
+                link_len += cell_link_len
+                text_len += cell_text_len
+            page_rows += has_page_content
+            if data and (len(cells) > 1 or header_width == 1):
+                widths.append(len(cells))
+
+        if header_width:
+            is_data = len(widths) > (1 if page_rows else 0)
+        elif link_len > 0.8 * text_len:
+            is_data = False
+        elif row_header:
+            is_data = page_rows * 2 < len(widths)
+        else:
+            is_data = not page_rows and len(widths) > 1 and len(set(widths)) == 1
+        return parts if is_data else []
+
+    def _scan_cell(self, cell):
+        """
+        Returns whether a cell holds page content (a heading, a nested table or a
+        list of links), its link text length and its text length.
+        """
+        is_page = False
+        links = link_len = text_len = 0
+        stack = [(cell, False)]
+        while stack:
+            node, in_link = stack.pop()
+            for child in self._contents(node):
+                if isinstance(child, str):
+                    length = len("".join(child.split()))
+                    text_len += length
+                    if in_link:
+                        link_len += length
+                    continue
+                tag = self._tag_name(child)
+                if tag == "table":
+                    # Not entered: it is checked on its own, and every node is
+                    # read once however deep tables are nested.
+                    is_page = True
+                    continue
+                is_page = is_page or tag in self.header_tags
+                links += tag == "a"
+                stack.append((child, in_link or tag == "a"))
+        is_page = is_page or (links > 2 and link_len * 2 > text_len)
+        return is_page, link_len, text_len
 
 
 class LLMContentFilter(RelevantContentFilter):
