@@ -45,6 +45,8 @@ export still takes precedence).
   in-container use.
 
 WebSocket clients (MCP, monitor) that can't set headers may pass `?token=...`.
+The server masks that value in its own log (0.9.7 and older did not), but a
+reverse proxy in front may still log the full URL.
 
 ### 2. Re-issue any tokens
 

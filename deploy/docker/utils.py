@@ -1,5 +1,6 @@
 import dns.resolver
 import logging
+import re
 import yaml
 import os
 from datetime import datetime
@@ -168,6 +169,26 @@ class CRLFSafeFilter(logging.Filter):
         return True
 
 
+class QueryTokenFilter(logging.Filter):
+    """Mask the ?token= credential in uvicorn's request lines.
+
+    A browser cannot set headers on a WebSocket, so the dashboard connects to
+    /monitor/ws?token=<API token>, and uvicorn logs that URL at INFO for every
+    WebSocket it accepts or refuses.
+    """
+
+    _TOKEN = re.compile(r"([?&]token=)[^&\s]+")
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        # Keep the shape of args: uvicorn's access formatter unpacks them.
+        if isinstance(record.args, tuple):
+            record.args = tuple(
+                self._TOKEN.sub(r"\1***", arg) if isinstance(arg, str) else arg
+                for arg in record.args
+            )
+        return True
+
+
 def setup_logging(config: Dict) -> None:
     """Configure application logging with CRLF-safe records."""
     logging.basicConfig(
@@ -177,6 +198,10 @@ def setup_logging(config: Dict) -> None:
     crlf = CRLFSafeFilter()
     for handler in logging.getLogger().handlers:
         handler.addFilter(crlf)
+    # uvicorn's loggers print through handlers of their own, not the root ones.
+    query_token = QueryTokenFilter()
+    for name in ("uvicorn.error", "uvicorn.access"):
+        logging.getLogger(name).addFilter(query_token)
 
 def get_base_url(request: Request) -> str:
     """Get base URL including scheme and host."""
