@@ -6,7 +6,7 @@ Features
 --------
 * Common-Crawl streaming via httpx.AsyncClient (HTTP/2, keep-alive)
 * robots.txt → sitemap chain (.gz + nested indexes) via async httpx
-* Per-domain CDX result cache on disk (~/.crawl4ai/<index>_<domain>_<hash>.jsonl)
+* Per-domain CDX result cache on disk (~/.crawl4ai/<index>_<domain>_<hash>.utf8.jsonl)
 * Optional HEAD-only liveness check
 * Optional partial <head> download + meta parsing
 * Global hits-per-second rate-limit via asyncio.Semaphore
@@ -406,14 +406,16 @@ class AsyncUrlSeeder:
         if time.time()-p.stat().st_mtime > self.ttl.total_seconds():
             return None
         try:
-            async with aiofiles.open(p, "r") as f:
+            async with aiofiles.open(p, "r", encoding="utf-8") as f:
                 return json.loads(await f.read())
         except Exception:
             return None
 
     async def _cache_set(self, kind: str, url: str, data: Dict[str, Any]) -> None:
         try:
-            async with aiofiles.open(self._cache_path(kind, url), "w") as f:
+            async with aiofiles.open(
+                self._cache_path(kind, url), "w", encoding="utf-8"
+            ) as f:
                 await f.write(json.dumps(data, separators=(",", ":")))
         except Exception:
             pass
@@ -894,12 +896,20 @@ class AsyncUrlSeeder:
 
         # ── sanitize only for cache-file name
         safe = re.sub('[/?#]+', '_', raw)
-        path = self.cache_dir / f"{self.index_id}_{safe}_{digest}.jsonl"
+        # ".utf8": older versions wrote this cache in the locale codec under
+        # the plain ".jsonl" name; such a file is dropped and fetched again.
+        path = self.cache_dir / f"{self.index_id}_{safe}_{digest}.utf8.jsonl"
+        old_path = self.cache_dir / f"{self.index_id}_{safe}_{digest}.jsonl"
+        if old_path.exists():
+            try:
+                old_path.unlink()
+            except OSError:
+                pass
 
         if path.exists() and not force:
             self._log("info", "Loading CC URLs for {domain} from cache: {path}",
                       params={"domain": domain, "path": path}, tag="URL_SEED")
-            async with aiofiles.open(path, "r") as fp:
+            async with aiofiles.open(path, "r", encoding="utf-8") as fp:
                 async for line in fp:
                     url = line.strip()
                     if _match(url, pattern):
@@ -917,7 +927,9 @@ class AsyncUrlSeeder:
             try:
                 async with self.client.stream("GET", url) as r:
                     r.raise_for_status()
-                    async with aiofiles.open(path, "w") as fp:
+                    # Common Crawl URLs can hold non-ASCII characters: pin UTF-8 so
+                    # the cache does not depend on the system locale.
+                    async with aiofiles.open(path, "w", encoding="utf-8") as fp:
                         async for line in r.aiter_lines():
                             rec = json.loads(line)
                             u = rec["url"]

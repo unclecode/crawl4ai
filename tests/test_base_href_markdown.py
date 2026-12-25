@@ -28,6 +28,8 @@ CASES = [
         "<base href='https://cdn.example.com/docs/'>",
         "https://cdn.example.com/docs/page.html",
     ),
+    ("<base href='//[broken'>", "https://example.com/app/page.html"),
+    ("<base href=//[broken >", "https://example.com/app/page.html"),
     ("", "https://example.com/app/page.html"),
     ("<base href=sub/ >", "https://example.com/app/sub/page.html"),
     ("<base href='sub/' data-href='alt/'>", "https://example.com/app/sub/page.html"),

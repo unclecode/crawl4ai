@@ -624,7 +624,10 @@ class LXMLWebScrapingStrategy(ContentScrapingStrategy):
             if not isinstance(el, lhtml.HtmlElement):
                 continue
 
-            if el.tag in bypass_tags:
+            # Only childless elements can be removed. Check that first: the
+            # ancestor walk and the text check below are wasted on elements
+            # with children (they made this pass O(elements x depth)).
+            if el.tag in bypass_tags or len(el):
                 continue
 
             # Skip elements inside <pre> or <code> tags where whitespace is significant
@@ -640,11 +643,9 @@ class LXMLWebScrapingStrategy(ContentScrapingStrategy):
             if is_in_code_block:
                 continue
 
-            text_content = (el.text_content() or "").strip()
-            if (
-                len(text_content.split()) < word_count_threshold
-                and not el.getchildren()
-            ):
+            # A childless element's text_content() is just its .text.
+            text_content = (el.text or "").strip()
+            if len(text_content.split()) < word_count_threshold:
                 parent = el.getparent()
                 if parent is not None:
                     # Preserve .tail text before removing the element

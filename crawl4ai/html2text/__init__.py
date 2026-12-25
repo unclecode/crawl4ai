@@ -4,7 +4,6 @@ import html.entities
 import html.parser
 import re
 import string
-import urllib.parse as urlparse
 from textwrap import wrap
 from typing import Dict, List, Optional, Tuple, Union
 
@@ -23,6 +22,7 @@ from .utils import (
     hn,
     list_numbering_start,
     pad_tables_in_text,
+    resolve_url,
     skipwrap,
     unifiable_n,
 )
@@ -324,7 +324,7 @@ class HTML2Text(html.parser.HTMLParser):
         if tag == "base" and start:
             href = attrs.get("href")
             if href:
-                self.baseurl = urlparse.urljoin(self.baseurl, href)
+                self.baseurl = resolve_url(self.baseurl, href, fallback=self.baseurl)
 
         # first thing inside the anchor tag is another tag
         # that produces some output
@@ -514,7 +514,7 @@ class HTML2Text(html.parser.HTMLParser):
             self.quote = not self.quote
 
         def link_url(self: HTML2Text, link: str, title: str = "") -> None:
-            url = urlparse.urljoin(self.baseurl, link)
+            url = resolve_url(self.baseurl, link)
             title = ' "{}"'.format(title) if title.strip() else ""
             self.o("]({url}{title})".format(url=escape_md(url), title=title))
 
@@ -614,7 +614,7 @@ class HTML2Text(html.parser.HTMLParser):
                     if self.inline_links:
                         href = attrs.get("href") or ""
                         self.o(
-                            "(" + escape_md(urlparse.urljoin(self.baseurl, href)) + ")"
+                            "(" + escape_md(resolve_url(self.baseurl, href)) + ")"
                         )
                     else:
                         i = self.previousIndex(attrs)
@@ -897,7 +897,7 @@ class HTML2Text(html.parser.HTMLParser):
                             "   ["
                             + str(link.count)
                             + "]: "
-                            + urlparse.urljoin(self.baseurl, link.attrs["href"])
+                            + resolve_url(self.baseurl, link.attrs["href"])
                         )
                         if "title" in link.attrs and link.attrs["title"] is not None:
                             # Keep decoded titles inside a single reference definition.

@@ -730,7 +730,7 @@ payload = {
 
 - The list is used for one URL or many, on both `/crawl` and `/crawl/stream`.
 - When a list is sent, `crawler_config` is ignored. It is not a fallback: a URL that no entry matches comes back as a failed result (`No matching configuration found for URL: ...`), so end the list with a catch-all entry (`"url_matcher": "*"`).
-- The server's `crawler.base_config` defaults from `config.yml` are applied to each entry on both endpoints.
+- The server's `crawler.base_config` defaults from `config.yml` are applied to each entry on both endpoints (see `crawler.base_config` under the configuration file below).
 - A list that mixes `PDFContentScrapingStrategy` entries with other scraping strategies is refused with `400`, because one crawler serves every URL of a request.
 
 ### Asynchronous Jobs with Webhooks
@@ -1004,6 +1004,7 @@ security:
 
 # Crawler Configuration
 crawler:
+  base_config: {}  # defaults for crawl requests (see below)
   memory_threshold_percent: 95.0
   rate_limiter:
     base_delay: [1.0, 2.0] # Min/max delay between requests in seconds for dispatcher
@@ -1024,6 +1025,14 @@ observability:
   health_check:
     endpoint: "/health"
 ```
+
+`crawler.base_config` sets server defaults for the crawler config of `/crawl` and `/crawl/job`, and for each `crawler_configs` entry on `/crawl` and `/crawl/stream`. A single `crawler_config` on `/crawl/stream` (or on `/crawl` with `"stream": true`) does not use it. It is empty by default. For example, set `simulate_user: true` there to turn it on.
+
+- A value the request sends wins. A field the request does not send takes the server's value when that value has the same type as the field's default (`True`/`False`, whole number, decimal number or text; a whole number also fits a decimal field). Defaults that are an object, a list or an enum (`markdown_generator`, `excluded_tags`, `cache_mode`, ...) are kept.
+- A field that is `null` or `""` after the request is loaded, also because that is its default, takes the server's value, also one of another type. So use plain values only. Some `null`s become a default first: `"page_timeout": null` gives 60000, not the server's value.
+- `stream`, `deep_crawl_strategy` and the deprecated cache flags are never taken from `base_config`, and `fetch_ssl_certificate` is not added to a deep crawl. Requests cannot send server-only fields such as `simulate_user` (`400`).
+- Server values are used as they are: they are not checked like constructor arguments and not capped like request values.
+- Upgrade note: a `config.yml` copied from an earlier release has `simulate_user: true` under `base_config`. It has had no effect since 0.7.5; now it applies to `/crawl`, `/crawl/job` and each `crawler_configs` entry. Remove that line to keep the old behaviour.
 
 ### Customizing Your Configuration
 
