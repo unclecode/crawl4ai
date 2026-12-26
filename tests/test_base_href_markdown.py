@@ -14,10 +14,11 @@ from crawl4ai.markdown_generation_strategy import DefaultMarkdownGenerator
 PAGE_URL = "https://example.com/app/index.html"
 
 
-def _page(head):
+def _page(head, tail=""):
     return (
         f"<html><head>{head}</head>"
-        "<body><p>Read the <a href='page.html'>page</a> for more text here.</p></body></html>"
+        "<body><p>Read the <a href='page.html'>page</a> for more text here.</p>"
+        f"{tail}</body></html>"
     )
 
 
@@ -44,6 +45,34 @@ CASES = [
 @pytest.mark.parametrize("head, expected", CASES)
 @pytest.mark.parametrize("content_source", ["cleaned_html", "raw_html"])
 def test_markdown_links_use_resolved_base(head, expected, content_source):
+    _assert_markdown_links(_page(head), expected, content_source)
+
+
+@pytest.mark.parametrize(
+    "html, expected",
+    [
+        (
+            _page("", "<template><base href=preview/ ></template>"),
+            "https://example.com/app/page.html",
+        ),
+        (
+            _page("<template><base href='preview/'></template>"),
+            "https://example.com/app/page.html",
+        ),
+        (
+            _page(
+                "<template><template><base href=preview/ ></template></template>"
+                "<base href='live/'>"
+            ),
+            "https://example.com/app/live/page.html",
+        ),
+    ],
+)
+def test_cleaned_markdown_ignores_template_base(html, expected):
+    _assert_markdown_links(html, expected, "cleaned_html")
+
+
+def _assert_markdown_links(html, expected, content_source):
     async def run():
         crawler = AsyncWebCrawler()
         config = CrawlerRunConfig(
@@ -51,7 +80,7 @@ def test_markdown_links_use_resolved_base(head, expected, content_source):
         )
         return await crawler.aprocess_html(
             url=PAGE_URL,
-            html=_page(head),
+            html=html,
             extracted_content=None,
             config=config,
             screenshot_data=None,

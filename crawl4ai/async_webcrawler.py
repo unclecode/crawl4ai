@@ -71,6 +71,10 @@ def _base_href(html: str) -> Optional[str]:
     for offset in range(0, len(html), 4096):
         parser.feed(html[offset : offset + 4096])
         for _, element in parser.read_events():
+            # Template contents belong to a separate document fragment. Keep
+            # looking in case the page's own base follows the template.
+            if next(element.iterancestors("template"), None) is not None:
+                continue
             href = element.get("href")
             if href is not None:
                 return href.strip()
