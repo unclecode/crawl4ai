@@ -160,6 +160,11 @@ adaptive.export_knowledge_base("my_knowledge.jsonl")
 
 Import a previously exported knowledge base.
 
+A fresh crawler restores the query when all JSONL records contain the same
+query string. This preserves the ranking returned by `get_relevant_content()`.
+If queries are missing or inconsistent, the query stays empty. Importing into
+an existing crawl keeps its current query.
+
 ```python
 async def import_knowledge_base(
     self,
