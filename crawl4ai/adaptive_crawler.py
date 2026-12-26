@@ -1856,17 +1856,25 @@ class AdaptiveCrawler:
         
         if format == "jsonl":
             imported_results = []
+            imported_query = None
             with open(filepath, 'r', encoding='utf-8') as f:
                 for line in f:
                     if line.strip():
                         data = json.loads(line)
+                        # Exports repeat the query on each row. Don't guess for mixed files.
+                        query = data.get("query")
+                        if imported_query is None:
+                            imported_query = query if isinstance(query, str) else ""
+                        elif query != imported_query:
+                            imported_query = ""
+
                         # Convert back to a mock CrawlResult
                         mock_result = self._import_dict_to_crawl_result(data)
                         imported_results.append(mock_result)
             
             # Initialize state if needed
             if not self.state:
-                self.state = CrawlState()
+                self.state = CrawlState(query=imported_query or "")
             
             # Add imported results
             self.state.knowledge_base.extend(imported_results)
