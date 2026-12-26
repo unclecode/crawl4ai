@@ -292,7 +292,7 @@ if __name__ == "__main__":
 ```python
 import asyncio
 import json
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from crawl4ai import AsyncWebCrawler, CrawlerRunConfig, LLMConfig
 from crawl4ai import LLMExtractionStrategy
 
@@ -302,7 +302,7 @@ class ArticleData(BaseModel):
 
 async def main():
     llm_strategy = LLMExtractionStrategy(
-        llm_config = LLMConfig(provider="openai/gpt-4",api_token="sk-YOUR_API_KEY")
+        llm_config=LLMConfig(provider="openai/gpt-4", api_token="sk-YOUR_API_KEY"),
         schema=ArticleData.schema(),
         extraction_type="schema",
         instruction="Extract 'headline' and a short 'summary' from the content."
