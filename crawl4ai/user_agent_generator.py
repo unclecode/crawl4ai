@@ -42,6 +42,53 @@ def _load_default_user_agent() -> str:
 
 DEFAULT_USER_AGENT = _load_default_user_agent()
 
+def _parse_browser_tokens(user_agent: str) -> Dict[str, str]:
+    """Parse a user agent string to extract browser and version information."""
+    browsers = {
+        "chrome": r"(?:Chrome|CriOS)/(\d+)",
+        "edge": r"(?:Edg|EdgA|EdgiOS)/(\d+)",
+        "safari": r"Version/(\d+)",
+        "firefox": r"(?:Firefox|FxiOS)/(\d+)",
+    }
+
+    result = {}
+    for browser, pattern in browsers.items():
+        match = re.search(pattern, user_agent)
+        if match:
+            result[browser] = match.group(1)
+
+    return result
+
+
+def _build_client_hints(user_agent: str) -> str:
+    """Generate Sec-CH-UA header value based on user agent string."""
+    browsers = _parse_browser_tokens(user_agent)
+    if "like Mac OS X" in user_agent and "safari" not in browsers:
+        # Chrome, Edge and Firefox on iOS are WebKit and send no Sec-CH-UA
+        return ""
+
+    hints = []
+    if "chrome" in browsers:
+        hints.append(f'"Chromium";v="{browsers["chrome"]}"')
+        hints.append('"Not_A Brand";v="8"')
+
+        if "edge" in browsers:
+            hints.append(f'"Microsoft Edge";v="{browsers["edge"]}"')
+        else:
+            hints.append(f'"Google Chrome";v="{browsers["chrome"]}"')
+
+    elif "firefox" in browsers:
+        # Firefox doesn't typically send Sec-CH-UA
+        return ""
+
+    elif "safari" in browsers:
+        # Safari's format for client hints
+        hints.append(f'"Safari";v="{browsers["safari"]}"')
+        hints.append('"Not_A Brand";v="8"')
+
+    return ", ".join(hints)
+
+
 class UAGen(ABC):
    @abstractmethod
    def generate(self, 
@@ -54,49 +101,9 @@ class UAGen(ABC):
        pass
    
    @staticmethod
-   def generate_client_hints( user_agent: str) -> str:
+   def generate_client_hints(user_agent: str) -> str:
         """Generate Sec-CH-UA header value based on user agent string"""
-        def _parse_user_agent(user_agent: str) -> Dict[str, str]:
-            """Parse a user agent string to extract browser and version information"""
-            browsers = {
-                "chrome": r"Chrome/(\d+)",
-                "edge": r"Edg/(\d+)",
-                "safari": r"Version/(\d+)",
-                "firefox": r"Firefox/(\d+)",
-            }
-
-            result = {}
-            for browser, pattern in browsers.items():
-                match = re.search(pattern, user_agent)
-                if match:
-                    result[browser] = match.group(1)
-
-            return result
-        browsers = _parse_user_agent(user_agent)
-
-        # Client hints components
-        hints = []
-
-        # Handle different browser combinations
-        if "chrome" in browsers:
-            hints.append(f'"Chromium";v="{browsers["chrome"]}"')
-            hints.append('"Not_A Brand";v="8"')
-
-            if "edge" in browsers:
-                hints.append(f'"Microsoft Edge";v="{browsers["edge"]}"')
-            else:
-                hints.append(f'"Google Chrome";v="{browsers["chrome"]}"')
-
-        elif "firefox" in browsers:
-            # Firefox doesn't typically send Sec-CH-UA
-            return ""
-
-        elif "safari" in browsers:
-            # Safari's format for client hints
-            hints.append(f'"Safari";v="{browsers["safari"]}"')
-            hints.append('"Not_A Brand";v="8"')
-
-        return ", ".join(hints)
+        return _build_client_hints(user_agent)
 
 class ValidUAGenerator(UAGen):
    def __init__(self):
@@ -394,12 +401,15 @@ class UserAgentGenerator():
                 edge = edge.replace("Edg/", "EdgA/")
             return chromium + [f"Chrome/{major}.0.0.0", *safari_tail, edge]
         if browser_type == "safari":
-            return [
+            tokens = [
                 self.rendering_engines["safari_webkit"],
                 "(KHTML, like Gecko)",
                 random.choice(self.safari_release_versions),
-                "Safari/605.1.15",
             ]
+            if ios:
+                tokens.append("Mobile/15E148")
+            tokens.append("Safari/605.1.15")
+            return tokens
         if browser_type == "firefox":
             return [self.rendering_engines["gecko"][0], random.choice(self.firefox_versions)]
         raise ValueError(f"Unsupported browser type: {browser_type}")
@@ -484,51 +494,11 @@ class UserAgentGenerator():
 
     def parse_user_agent(self, user_agent: str) -> Dict[str, str]:
         """Parse a user agent string to extract browser and version information"""
-        browsers = {
-            "chrome": r"(?:Chrome|CriOS)/(\d+)",
-            "edge": r"(?:Edg|EdgA|EdgiOS)/(\d+)",
-            "safari": r"Version/(\d+)",
-            "firefox": r"(?:Firefox|FxiOS)/(\d+)",
-        }
-
-        result = {}
-        for browser, pattern in browsers.items():
-            match = re.search(pattern, user_agent)
-            if match:
-                result[browser] = match.group(1)
-
-        return result
+        return _parse_browser_tokens(user_agent)
 
     def generate_client_hints(self, user_agent: str) -> str:
         """Generate Sec-CH-UA header value based on user agent string"""
-        browsers = self.parse_user_agent(user_agent)
-        if "like Mac OS X" in user_agent and "safari" not in browsers:
-            # Chrome, Edge and Firefox on iOS are WebKit and send no Sec-CH-UA
-            return ""
-
-        # Client hints components
-        hints = []
-
-        # Handle different browser combinations
-        if "chrome" in browsers:
-            hints.append(f'"Chromium";v="{browsers["chrome"]}"')
-            hints.append('"Not_A Brand";v="8"')
-
-            if "edge" in browsers:
-                hints.append(f'"Microsoft Edge";v="{browsers["edge"]}"')
-            else:
-                hints.append(f'"Google Chrome";v="{browsers["chrome"]}"')
-
-        elif "firefox" in browsers:
-            # Firefox doesn't typically send Sec-CH-UA
-            return ""
-
-        elif "safari" in browsers:
-            # Safari's format for client hints
-            hints.append(f'"Safari";v="{browsers["safari"]}"')
-            hints.append('"Not_A Brand";v="8"')
-
-        return ", ".join(hints)
+        return _build_client_hints(user_agent)
 
 
 # Example usage:
