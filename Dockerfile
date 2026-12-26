@@ -168,10 +168,13 @@ RUN if [ "$INSTALL_TYPE" = "all" ] ; then \
         pip install "/tmp/project" ; \
     fi
 
+# The sources under /tmp are only needed to install crawl4ai. Remove them in the
+# same step, so image scanners don't read their lock files as installed packages.
 RUN pip install --no-cache-dir --upgrade pip && \
     /tmp/install.sh && \
     python -c "import crawl4ai; print('✅ crawl4ai is ready to rock!')" && \
-    python -c "from playwright.sync_api import sync_playwright; print('✅ Playwright is feeling dramatic!')"
+    python -c "from playwright.sync_api import sync_playwright; print('✅ Playwright is feeling dramatic!')" && \
+    rm -rf /tmp/project /tmp/crawl4ai /tmp/install.sh
 
 RUN crawl4ai-setup
 
