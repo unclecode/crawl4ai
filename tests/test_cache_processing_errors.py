@@ -262,3 +262,43 @@ def test_llm_error_blocks_all_use_the_marker():
     # A plain {"error": True, ...} dict would be cached as a success (#2520).
     source = Path(extraction_strategy.__file__).read_text(encoding="utf-8")
     assert '"error": True' not in source
+
+
+@pytest.mark.parametrize(
+    ("option", "response_field", "result_field", "data"),
+    [
+        ("screenshot", "screenshot", "screenshot", "image"),
+        ("pdf", "pdf_data", "pdf", b"%PDF"),
+        ("capture_mhtml", "mhtml_data", "mhtml", "MIME-Version: 1.0"),
+    ],
+)
+def test_cached_page_still_returns_a_requested_capture(
+    site, cache, option, response_field, result_field, data
+):
+    class CapturingStrategy(AsyncHTTPCrawlerStrategy):
+        async def crawl(self, url, config=None, **kwargs):
+            response = await super().crawl(url, config=config, **kwargs)
+            if getattr(config, option):
+                setattr(response, response_field, data)
+            return response
+
+    async def run():
+        await async_db_manager.ainit_db()
+        await async_db_manager.update_db_schema()
+        try:
+            async with AsyncWebCrawler(
+                crawler_strategy=CapturingStrategy(), verbose=False
+            ) as crawler:
+                plain = await crawl(crawler, site)
+                assert getattr(plain, result_field) is None
+
+                # Cached without the capture, then crawled again with it.
+                for _ in range(2):
+                    captured = await crawl(crawler, site, **{option: True})
+                    assert getattr(captured, result_field) == data
+
+                assert (await crawl(crawler, site)).cache_status == "hit"
+        finally:
+            await async_db_manager.cleanup()
+
+    asyncio.run(run())

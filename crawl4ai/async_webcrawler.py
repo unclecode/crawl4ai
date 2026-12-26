@@ -358,6 +358,11 @@ class AsyncWebCrawler:
                     if config.pdf and not pdf_data:
                         cached_result = None
 
+                    # An MHTML snapshot is never cached, so asking for one needs
+                    # a fresh crawl.
+                    if config.capture_mhtml:
+                        cached_result = None
+
                     self.logger.url_status(
                         url=cache_context.display_url,
                         success=bool(html),
