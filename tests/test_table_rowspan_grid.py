@@ -49,6 +49,41 @@ def test_rowspan_value_repeats_into_covered_rows():
     ]
 
 
+def test_implicit_header_spans_keep_data_in_their_columns():
+    """Skipping the header as data must not discard the slots it covers."""
+    tables = _extract("""
+    <table><tbody>
+    <tr><th scope="rowgroup" rowspan="2">West</th>
+        <th scope="col">City</th><th scope="col">Orders</th></tr>
+    <tr><td>Portland</td><td>14</td></tr>
+    <tr><td>East</td><td>Boston</td><td>22</td></tr>
+    </tbody></table>""")
+    assert tables[0]["headers"] == ["West", "City", "Orders"]
+    assert tables[0]["rows"] == [["West", "Portland", "14"], ["East", "Boston", "22"]]
+
+
+def test_implicit_header_span_stops_at_the_next_row_group():
+    tables = _extract("""
+    <table><tbody>
+    <tr><th rowspan="3">West</th><th>City</th><th>Orders</th></tr>
+    <tr><td>Portland</td><td>14</td></tr>
+    </tbody><tbody>
+    <tr><td>East</td><td>Boston</td><td>22</td></tr>
+    </tbody></table>""")
+    assert tables[0]["rows"] == [["West", "Portland", "14"], ["East", "Boston", "22"]]
+
+
+def test_empty_leading_row_does_not_drop_the_first_data_row():
+    table = lhtml.fromstring("""
+    <table><tbody>
+    <tr></tr>
+    <tr><td>Portland</td><td>14</td></tr>
+    <tr><td>Boston</td><td>22</td></tr>
+    </tbody></table>""")
+    data = DefaultTableExtraction().extract_table_data(table)
+    assert data["rows"] == [["Portland", "14"], ["Boston", "22"]]
+
+
 def test_rowspan_does_not_leak_past_a_short_row():
     """A span in the last column must land in the short row, not the next one.
 
