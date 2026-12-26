@@ -615,10 +615,14 @@ class ContentRelevanceFilter(URLFilter):
         for term in doc_terms:
             tf[term] += 1
 
+        # Each page is scored on its own, so there is no corpus to take document
+        # frequencies from and every term gets the same IDF. It must not depend on
+        # term_freq: that would lower the score as a page mentions the query more.
+        idf = math.log((1 + 1) / (1 + 0.5) + 1)
+
         score = 0.0
         for term in set(self.query_terms):
             term_freq = tf[term]
-            idf = math.log((1 + 1) / (term_freq + 0.5) + 1)  # Simplified IDF
             numerator = term_freq * (self.k1 + 1)
             denominator = term_freq + self.k1 * (
                 1 - self.b + self.b * (doc_len / self.avgdl)
