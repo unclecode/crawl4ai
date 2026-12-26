@@ -852,7 +852,14 @@ Return only a JSON array of extracted tables following the specified format."""
                 
                 # Parse the response
                 if response and response.choices:
-                    content = response.choices[0].message.content
+                    choice = response.choices[0]
+                    if getattr(choice, "finish_reason", None) == "length":
+                        self._log(
+                            "warning",
+                            "LLM table extraction reached the output token limit",
+                        )
+                        return []
+                    content = choice.message.content
                     
                     if self.verbose:
                         self._log("debug", f"LLM response type: {type(content)}")
@@ -1175,7 +1182,19 @@ Return only a JSON array of extracted tables following the specified format."""
                 )
                 
                 if response and response.choices:
-                    content = response.choices[0].message.content
+                    choice = response.choices[0]
+                    if getattr(choice, "finish_reason", None) == "length":
+                        message = (
+                            f"LLM table chunk {chunk_index + 1} "
+                            "reached the output token limit"
+                        )
+                        self._log("warning", message)
+                        return {
+                            "chunk_index": chunk_index,
+                            "table": None,
+                            "error": message,
+                        }
+                    content = choice.message.content
                     
                     # Parse JSON response
                     if isinstance(content, str):
