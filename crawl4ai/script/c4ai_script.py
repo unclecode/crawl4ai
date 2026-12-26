@@ -448,7 +448,7 @@ class Compiler:
             btn   = 2 if op=="RIGHTCLICK" else 0
             det   = 2 if op=="DBLCLICK"   else 1
             kind,*rest = a[0]
-            return _js_click_xy(*rest) if kind=="coords" else _js_click(rest[0],evt,btn,det)
+            return _js_click_xy(*rest, evt, btn, det) if kind=="coords" else _js_click(rest[0],evt,btn,det)
 
         if op == "MOVE":
             _, x, y = a[0]
