@@ -30,6 +30,9 @@ _TIER1_PATTERNS = [
     # Akamai — "Pardon Our Interruption" challenge page
     (re.compile(r"Pardon\s+Our\s+Interruption", re.IGNORECASE),
      "Akamai challenge (Pardon Our Interruption)"),
+    # Akamai — sec-if-cpt challenge container, seen without an error status
+    (re.compile(r'<div\b[^<>]*\sid=["\']sec-if-cpt-container["\']', re.IGNORECASE),
+     "Akamai challenge (sec-if-cpt)"),
     # Cloudflare — challenge form with anti-bot token
     (re.compile(r'challenge-form.*?__cf_chl_f_tk=', re.IGNORECASE | re.DOTALL),
      "Cloudflare challenge form"),
