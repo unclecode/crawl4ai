@@ -57,6 +57,28 @@ class DummyAsyncClient:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("use_lxml", [True, False])
+@pytest.mark.parametrize("bad_loc", [" \u200b \ufeff ", "https://[broken"])
+async def test_bad_loc_does_not_replace_or_discard_valid_urls(
+    monkeypatch, use_lxml, bad_loc
+):
+    monkeypatch.setattr("crawl4ai.async_url_seeder.LXML", use_lxml)
+    url = "https://example.com/maps/sitemap.xml"
+    xml = f"""<urlset>
+        <url><loc>first</loc></url>
+        <url><loc>{bad_loc}</loc></url>
+        <url><loc>/last</loc></url>
+    </urlset>"""
+    seeder = AsyncUrlSeeder(client=DummyAsyncClient({url: xml}))
+    expected = ["https://example.com/maps/first", "https://example.com/last"]
+
+    assert [u async for u in seeder._iter_sitemap(url)] == expected
+    assert [
+        u async for u in seeder._iter_sitemap_content(url, xml.encode())
+    ] == expected
+
+
+@pytest.mark.asyncio
 async def test_iter_sitemap_handles_namespace_less_sitemaps():
     xml = """<?xml version="1.0"?>
     <urlset>

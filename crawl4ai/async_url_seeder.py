@@ -98,6 +98,19 @@ def _inflate_sitemap(url: str, content: bytes) -> bytes:
     return data
 
 
+def _sitemap_location(base_url: str, raw: Optional[str]) -> Optional[str]:
+    """Resolve one <loc> without discarding its siblings on a malformed URL."""
+    if not raw:
+        return None
+    cleaned = raw.replace("\u200b", "").replace("\ufeff", "").strip()
+    if not cleaned:
+        return None
+    try:
+        return urljoin(base_url, cleaned)
+    except ValueError:
+        return None
+
+
 def _parse_sitemap_lastmod(xml_content: bytes) -> Optional[str]:
     """Extract the most recent lastmod from sitemap XML."""
     try:
@@ -1109,17 +1122,6 @@ class AsyncUrlSeeder:
             self._log("warning", "Refusing sitemap {url}: {error}",
                       params={"url": url, "error": str(e)}, tag="URL_SEED")
             return
-        base_url = url
-
-        def _normalize_loc(raw: Optional[str]) -> Optional[str]:
-            if not raw:
-                return None
-            cleaned = raw.strip().replace("\u200b", "").replace("\ufeff", "")
-            normalized = urljoin(base_url, cleaned)
-            if not normalized:
-                return None
-            return normalized
-
         # Detect if this is a sitemap index
         is_sitemap_index = False
         sub_sitemaps = []
@@ -1135,13 +1137,13 @@ class AsyncUrlSeeder:
                 if sitemap_loc_nodes:
                     is_sitemap_index = True
                     for sitemap_elem in sitemap_loc_nodes:
-                        loc = _normalize_loc(sitemap_elem.text)
+                        loc = _sitemap_location(url, sitemap_elem.text)
                         if loc:
                             sub_sitemaps.append(loc)
 
                 if not is_sitemap_index:
                     for loc_elem in url_loc_nodes:
-                        loc = _normalize_loc(loc_elem.text)
+                        loc = _sitemap_location(url, loc_elem.text)
                         if loc:
                             regular_urls.append(loc)
             except Exception as e:
@@ -1163,14 +1165,18 @@ class AsyncUrlSeeder:
                     is_sitemap_index = True
                     for sitemap in sitemaps:
                         loc_elem = sitemap.find('loc')
-                        loc = _normalize_loc(loc_elem.text if loc_elem is not None else None)
+                        loc = _sitemap_location(
+                            url, loc_elem.text if loc_elem is not None else None
+                        )
                         if loc:
                             sub_sitemaps.append(loc)
 
                 if not is_sitemap_index:
                     for url_elem in url_entries:
                         loc_elem = url_elem.find('loc')
-                        loc = _normalize_loc(loc_elem.text if loc_elem is not None else None)
+                        loc = _sitemap_location(
+                            url, loc_elem.text if loc_elem is not None else None
+                        )
                         if loc:
                             regular_urls.append(loc)
             except Exception as e:
@@ -1234,16 +1240,6 @@ class AsyncUrlSeeder:
                       params={"url": url, "error": str(e)}, tag="URL_SEED")
             return
 
-
-        def _normalize_loc(raw: Optional[str]) -> Optional[str]:
-            if not raw:
-                return None
-            cleaned = raw.strip().replace("\u200b", "").replace("\ufeff", "")
-            normalized = urljoin(base_url, cleaned)
-            if not normalized:
-                return None
-            return normalized
-
         # Detect if this is a sitemap index by checking for <sitemapindex> or presence of <sitemap> elements
         is_sitemap_index = False
         sub_sitemaps = []
@@ -1274,14 +1270,14 @@ class AsyncUrlSeeder:
                 if sitemap_loc_nodes:
                     is_sitemap_index = True
                     for sitemap_elem in sitemap_loc_nodes:
-                        loc = _normalize_loc(sitemap_elem.text)
+                        loc = _sitemap_location(base_url, sitemap_elem.text)
                         if loc:
                             sub_sitemaps.append(loc)
 
                 # If not a sitemap index, get regular URLs
                 if not is_sitemap_index:
                     for loc_elem in url_loc_nodes:
-                        loc = _normalize_loc(loc_elem.text)
+                        loc = _sitemap_location(base_url, loc_elem.text)
                         if loc:
                             regular_urls.append(loc)
                     if not regular_urls:
@@ -1322,7 +1318,9 @@ class AsyncUrlSeeder:
                     is_sitemap_index = True
                     for sitemap in sitemaps:
                         loc_elem = sitemap.find('loc')
-                        loc = _normalize_loc(loc_elem.text if loc_elem is not None else None)
+                        loc = _sitemap_location(
+                            base_url, loc_elem.text if loc_elem is not None else None
+                        )
                         if loc:
                             sub_sitemaps.append(loc)
 
@@ -1330,7 +1328,9 @@ class AsyncUrlSeeder:
                 if not is_sitemap_index:
                     for url_elem in url_entries:
                         loc_elem = url_elem.find('loc')
-                        loc = _normalize_loc(loc_elem.text if loc_elem is not None else None)
+                        loc = _sitemap_location(
+                            base_url, loc_elem.text if loc_elem is not None else None
+                        )
                         if loc:
                             regular_urls.append(loc)
                     if not regular_urls:
