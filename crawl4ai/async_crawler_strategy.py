@@ -13,6 +13,7 @@ from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 from io import BytesIO
 from PIL import Image, ImageDraw, ImageFont
 import hashlib
+import mimetypes
 import random
 import re
 import uuid
@@ -2930,7 +2931,17 @@ class AsyncHTTPCrawlerStrategy(AsyncCrawlerStrategy):
                         )
 
                     response_headers = dict(response.headers)
-                    content_type = response.content_type or 'text/html'
+                    if response.headers.get("Content-Type"):
+                        content_type = response.content_type
+                    else:
+                        # aiohttp reports a missing header as
+                        # application/octet-stream, which would save a page as a
+                        # download. Go by the URL's extension, else assume HTML.
+                        # MimeTypes() skips the system's tables: some list .php.
+                        content_type = (
+                            mimetypes.MimeTypes().guess_type(response.url.path)[0]
+                            or "text/html"
+                        )
                     content_type = content_type.split(';')[0].strip().lower()
                     content_disposition = response_headers.get('Content-Disposition', '')
 
