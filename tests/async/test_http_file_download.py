@@ -5,6 +5,7 @@ Tests the Content-Type/Content-Disposition detection logic in AsyncHTTPCrawlerSt
 that saves non-HTML responses to disk and populates downloaded_files.
 """
 
+import mimetypes
 import os
 import sys
 import asyncio
@@ -78,6 +79,16 @@ async def handle_attachment_html(request):
 async def handle_csv_url_filename(request):
     return web.Response(text="x,y\n1,2\n", content_type="text/csv")
 
+async def handle_no_content_type(request):
+    """Raw reply: aiohttp's own Response always adds a Content-Type."""
+    body = b"<html><body>Hello</body></html>"
+    if request.path.endswith(".pdf"):
+        body = b"%PDF-1.4 \x00\xff"
+    head = b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\nConnection: close\r\n\r\n"
+    request.transport.write(head % len(body) + body)
+    request.transport.close()
+    return web.Response()
+
 
 def _find_free_port():
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
@@ -111,6 +122,10 @@ class _TestServer:
         app.router.add_get("/feed.xml", handle_xml)
         app.router.add_get("/attachment.html", handle_attachment_html)
         app.router.add_get("/files/export.csv", handle_csv_url_filename)
+        app.router.add_get("/untyped", handle_no_content_type)
+        app.router.add_get("/untyped.html", handle_no_content_type)
+        app.router.add_get("/untyped.php", handle_no_content_type)
+        app.router.add_get("/untyped.pdf", handle_no_content_type)
 
         self.runner = web.AppRunner(app)
         await self.runner.setup()
@@ -152,6 +167,42 @@ class TestHTMLPassthrough:
                 assert result.downloaded_files is None
                 assert result.status_code == 200
                 assert len(os.listdir(dl_dir)) == 0
+            finally:
+                await srv.stop()
+
+        asyncio.get_event_loop().run_until_complete(_test())
+
+    @pytest.mark.parametrize("path", ["/untyped", "/untyped.html", "/untyped.php"])
+    def test_page_without_content_type_header(self, tmp_path, path, monkeypatch):
+        # Debian and others list .php in the system tables.
+        mimetypes.init()
+        monkeypatch.setitem(mimetypes.types_map, ".php", "application/x-httpd-php")
+
+        async def _test():
+            srv = _TestServer()
+            await srv.start()
+            try:
+                result = await _crawl(srv, path, str(tmp_path))
+
+                assert "Content-Type" not in result.response_headers
+                assert result.html == "<html><body>Hello</body></html>"
+                assert result.downloaded_files is None
+                assert os.listdir(tmp_path) == []
+            finally:
+                await srv.stop()
+
+        asyncio.get_event_loop().run_until_complete(_test())
+
+    def test_file_without_content_type_header_is_still_saved(self, tmp_path):
+        async def _test():
+            srv = _TestServer()
+            await srv.start()
+            try:
+                result = await _crawl(srv, "/untyped.pdf", str(tmp_path))
+
+                assert result.html == ""
+                assert os.listdir(tmp_path) == ["untyped.pdf"]
+                assert len(result.downloaded_files) == 1
             finally:
                 await srv.stop()
 
