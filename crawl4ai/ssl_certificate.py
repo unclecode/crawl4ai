@@ -3,6 +3,7 @@
 import ssl
 import socket
 import base64
+import hashlib
 import json
 from typing import Dict, Any, Optional
 from urllib.parse import urlparse
@@ -125,7 +126,10 @@ class SSLCertificate(dict):
                         "serial_number": hex(x509.get_serial_number()),
                         "not_before": x509.get_notBefore(), # Keep as bytes initially, _decode handles it
                         "not_after": x509.get_notAfter(),   # Keep as bytes initially
-                        "fingerprint": x509.digest("sha256").hex(), # hex() is already string
+                        # digest() returns the colon-separated hex digest as ASCII bytes, so
+                        # .hex() would encode those bytes again into a 190-character string.
+                        # hashlib over the DER bytes gives the 64-character SHA-256 fingerprint.
+                        "fingerprint": hashlib.sha256(cert_binary).hexdigest(),
                         "signature_algorithm": x509.get_signature_algorithm(), # Keep as bytes
                         "raw_cert": base64.b64encode(cert_binary), # Base64 is bytes, _decode handles it
                     }
