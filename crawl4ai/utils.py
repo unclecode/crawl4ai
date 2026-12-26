@@ -2536,6 +2536,40 @@ def efficient_normalize_url_for_deep_crawl(href, base_url, preserve_https=False,
 
 
 
+# A browser shows these on their own line or in their own cell.
+_BLOCK_TAGS = frozenset(
+    "address article aside blockquote br dd details div dl dt fieldset figcaption "
+    "figure footer form h1 h2 h3 h4 h5 h6 header hr li main nav ol p pre section "
+    "summary table tbody td tfoot th thead tr ul".split()
+)
+
+
+def get_link_text(link: lhtml.HtmlElement) -> str:
+    """Return the text of a link, with a space where a block separates two words."""
+    if next(link.iterdescendants(*_BLOCK_TAGS), None) is None:
+        return link.text_content().strip()
+
+    parts: List[str] = []
+    gap = False
+
+    def add(text: Optional[str]) -> None:
+        nonlocal gap
+        if text:
+            if gap and parts and not (parts[-1][-1].isspace() or text[0].isspace()):
+                parts.append(" ")
+            parts.append(text)
+            gap = False
+
+    for event, node in etree.iterwalk(link, events=("start", "end", "comment", "pi")):
+        if event in ("start", "end") and node is not link and node.tag in _BLOCK_TAGS:
+            gap = True
+        if event == "start":
+            add(node.text)
+        elif node is not link:
+            add(node.tail)
+    return "".join(parts).strip()
+
+
 def quick_extract_links(html: str, base_url: str) -> Dict[str, List[Dict[str, str]]]:
     """
     Fast link extraction for prefetch mode.
@@ -2588,7 +2622,7 @@ def quick_extract_links(html: str, base_url: str) -> Dict[str, List[Dict[str, st
         seen.add(normalized)
 
         # Extract text (truncated for memory efficiency)
-        text = (a.text_content() or "").strip()[:200]
+        text = get_link_text(a)[:200]
 
         link_data = {"href": normalized, "text": text}
 

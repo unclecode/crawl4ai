@@ -24,6 +24,7 @@ from .utils import (
     normalize_url,
     is_external_url,
     get_base_domain,
+    get_link_text,
     extract_metadata_using_lxml,
     extract_page_context,
     calculate_link_intrinsic_score,
@@ -301,7 +302,7 @@ class LXMLWebScrapingStrategy(ContentScrapingStrategy):
                 )
                 link_data = {
                     "href": normalized_href,
-                    "text": link.text_content().strip(),
+                    "text": get_link_text(link),
                     "title": link.get("title", "").strip(),
                     "base_domain": base_domain,
                 }
