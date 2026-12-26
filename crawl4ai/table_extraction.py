@@ -252,6 +252,8 @@ class DefaultTableExtraction(TableExtractionStrategy):
                 colspan = cls._span(cell.get("colspan"), cls.COLSPAN_LIMIT)
                 rowspan = cls._span(cell.get("rowspan"), len(grid) - r)
                 for dr in range(rowspan):
+                    if dr and rows[r + dr].getparent() is not tr.getparent():
+                        break
                     for dc in range(colspan):
                         put(r + dr, c + dc, text)
                 c += colspan
@@ -301,12 +303,15 @@ class DefaultTableExtraction(TableExtractionStrategy):
         # Extract rows, laying each cell into a grid so colspan/rowspan land in
         # the columns they actually cover and <th> row headers are kept (#2258).
         body_rows = table.xpath(".//tr[not(ancestor::thead)]")
-        # A first row made only of <th> is the header, so don't repeat it as
-        # data. A first row mixing <th scope="row"> with <td> is a key/value
-        # data row and must stay.
-        if implicit_header_row is not None and not implicit_header_row.xpath("./td"):
-            body_rows = body_rows[1:]
         rows = self._build_grid(body_rows)
+        # Expand spans before omitting an all-th header. Mixed th/td rows
+        # are data, and the grid already omits empty rows.
+        if (
+            implicit_header_row is not None
+            and implicit_header_row.xpath("./th")
+            and not implicit_header_row.xpath("./td")
+        ):
+            rows = rows[1:]
         
         # Align rows with headers
         max_columns = len(headers) if headers else (
