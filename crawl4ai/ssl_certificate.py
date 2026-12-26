@@ -7,6 +7,7 @@ import json
 from typing import Dict, Any, Optional
 from urllib.parse import urlparse
 import OpenSSL.crypto
+from cryptography import x509 as cx509
 from pathlib import Path
 from .egress_policy import proxy_url
 
@@ -58,6 +59,22 @@ class SSLCertificate(dict):
         elif isinstance(data, list):
             return [SSLCertificate._decode_cert_data(item) for item in data]
         return data
+
+    @staticmethod
+    def _describe_extension(ext: cx509.Extension) -> Dict[str, str]:
+        """Return a certificate extension as a {"name", "value"} dict."""
+        name = ext.oid._name
+        if name == "Unknown OID":
+            name = ext.oid.dotted_string
+        value = ext.value
+        if isinstance(value, cx509.SubjectAlternativeName):
+            # Same "DNS:a, IP Address:b" text that OpenSSL prints
+            names = [f"DNS:{n}" for n in value.get_values_for_type(cx509.DNSName)]
+            names += [
+                f"IP Address:{ip}" for ip in value.get_values_for_type(cx509.IPAddress)
+            ]
+            return {"name": name, "value": ", ".join(names)}
+        return {"name": name, "value": str(value)}
 
     @staticmethod
     def _connect(host: str, port: int, timeout: int) -> socket.socket:
@@ -130,15 +147,12 @@ class SSLCertificate(dict):
                         "raw_cert": base64.b64encode(cert_binary), # Base64 is bytes, _decode handles it
                     }
 
-                    # Add extensions
-                    extensions = []
-                    for i in range(x509.get_extension_count()):
-                        ext = x509.get_extension(i)
-                        # get_short_name() returns bytes, str(ext) handles value conversion
-                        extensions.append(
-                            {"name": ext.get_short_name(), "value": str(ext)}
-                        )
-                    cert_info_raw["extensions"] = extensions
+                    # Add extensions. pyOpenSSL 26.2 removed X509.get_extension(),
+                    # so read them through cryptography.
+                    cert_info_raw["extensions"] = [
+                        SSLCertificate._describe_extension(ext)
+                        for ext in x509.to_cryptography().extensions
+                    ]
 
         except ssl.SSLCertVerificationError as e:
              print(f"SSL Verification Error for {url}: {e}")
