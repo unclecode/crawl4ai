@@ -425,7 +425,10 @@ class TestEdgeCases:
 
         # Symlink inside Cache pointing to external
         symlink = profile / "Cache" / "external_link"
-        symlink.symlink_to(external_dir)
+        try:
+            symlink.symlink_to(external_dir, target_is_directory=True)
+        except OSError as exc:
+            pytest.skip(f"symlink creation unavailable: {exc}")
 
         result = shrink_profile(str(profile), ShrinkLevel.AGGRESSIVE)
 
@@ -754,7 +757,10 @@ class TestEdgeCases:
 
         # Create broken symlink
         broken_link = profile / "Cache" / "broken_link"
-        broken_link.symlink_to("/nonexistent/path/that/does/not/exist")
+        try:
+            broken_link.symlink_to("/nonexistent/path/that/does/not/exist")
+        except OSError as exc:
+            pytest.skip(f"symlink creation unavailable: {exc}")
 
         result = shrink_profile(str(profile), ShrinkLevel.AGGRESSIVE)
 
@@ -847,7 +853,10 @@ class TestStressAndCornerCases:
 
         # Create circular symlink: Cache/link -> Cache
         circular = cache / "circular"
-        circular.symlink_to(cache)
+        try:
+            circular.symlink_to(cache, target_is_directory=True)
+        except OSError as exc:
+            pytest.skip(f"symlink creation unavailable: {exc}")
 
         # Should not hang or crash
         result = shrink_profile(str(profile), ShrinkLevel.AGGRESSIVE)
