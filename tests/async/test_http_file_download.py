@@ -31,6 +31,15 @@ from crawl4ai.async_configs import HTTPCrawlerConfig, CrawlerRunConfig
 async def handle_html(request):
     return web.Response(text="<html><body>Hello</body></html>", content_type="text/html")
 
+
+async def handle_inline_html(request):
+    return web.Response(
+        text="<html><body>Inline</body></html>",
+        content_type="text/html",
+        headers={"Content-Disposition": 'inline; filename="attachment.html"'},
+    )
+
+
 async def handle_csv(request):
     csv_data = "id,name,value\n1,alpha,100\n2,beta,200\n3,gamma,300\n"
     return web.Response(
@@ -72,7 +81,7 @@ async def handle_attachment_html(request):
     return web.Response(
         text="<html><body>download me</body></html>",
         content_type="text/html",
-        headers={"Content-Disposition": 'attachment; filename="page.html"'},
+        headers={"content-disposition": 'Attachment ; filename="Page.HTML"'},
     )
 
 async def handle_csv_url_filename(request):
@@ -102,6 +111,7 @@ class _TestServer:
     async def start(self):
         app = web.Application()
         app.router.add_get("/page.html", handle_html)
+        app.router.add_get("/inline.html", handle_inline_html)
         app.router.add_get("/data.csv", handle_csv)
         app.router.add_get("/inline.csv", handle_csv_no_disposition)
         app.router.add_get("/api/data.json", handle_json)
@@ -139,14 +149,15 @@ async def _crawl(server, path, downloads_dir=None):
 class TestHTMLPassthrough:
     """Normal HTML responses should behave exactly as before."""
 
-    def test_html_response_unchanged(self, tmp_path):
+    @pytest.mark.parametrize("path", ["/page.html", "/inline.html"])
+    def test_html_response_unchanged(self, tmp_path, path):
         async def _test():
             srv = _TestServer()
             await srv.start()
             try:
                 dl_dir = str(tmp_path / "dl")
                 os.makedirs(dl_dir)
-                result = await _crawl(srv, "/page.html", dl_dir)
+                result = await _crawl(srv, path, dl_dir)
 
                 assert "<html>" in result.html
                 assert result.downloaded_files is None
@@ -327,7 +338,7 @@ class TestEdgeCases:
                 result = await _crawl(srv, "/attachment.html", dl_dir)
 
                 assert result.downloaded_files is not None
-                assert result.downloaded_files[0].endswith("page.html")
+                assert os.path.basename(result.downloaded_files[0]) == "Page.HTML"
                 assert "download me" in result.html
             finally:
                 await srv.stop()
@@ -392,6 +403,8 @@ class TestDetectionHelpers:
         assert s._is_file_download("image/png", "") is True
         assert s._is_file_download("text/html", "") is False
         assert s._is_file_download("text/html", "attachment; filename=x") is True
+        assert s._is_file_download("text/html", "ATTACHMENT") is True
+        assert s._is_file_download("text/html", "nonattachment") is False
         assert s._is_file_download("", "") is False
 
     def test_is_text_content(self):

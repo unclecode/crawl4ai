@@ -2833,7 +2833,7 @@ class AsyncHTTPCrawlerStrategy(AsyncCrawlerStrategy):
 
     def _is_file_download(self, content_type: str, content_disposition: str) -> bool:
         """Detect if the HTTP response is a file download rather than an HTML page."""
-        if 'attachment' in content_disposition:
+        if content_disposition.partition(";")[0].strip().lower() == "attachment":
             return True
         if not content_type or content_type == 'text/html':
             return False
@@ -2932,7 +2932,9 @@ class AsyncHTTPCrawlerStrategy(AsyncCrawlerStrategy):
                     response_headers = dict(response.headers)
                     content_type = response.content_type or 'text/html'
                     content_type = content_type.split(';')[0].strip().lower()
-                    content_disposition = response_headers.get('Content-Disposition', '')
+                    content_disposition = response.headers.get(
+                        "Content-Disposition", ""
+                    )
 
                     downloaded_files = None
                     html = ""
