@@ -54,6 +54,37 @@ check("Akamai 403 short Access Denied",
     is_blocked(403, '<html><body><h1>Access Denied</h1></body></html>'),
     True)  # Detected via near-empty 403 or Access Denied pattern
 
+# Served without an error status, so only a tier 1 pattern can catch it. The
+# indentation between the tags counts as visible text, which is enough to get
+# past the "minimal_text" structural signal.
+AKAMAI_SEC_IF_CPT = '''<html><head></head><body>
+<div id="sec-if-cpt-container" role="main" style="display: none">
+    <div>
+        <div>
+            <p>Powered and protected by</p>
+        </div>
+        <div>
+            <img src="/logo.svg" alt="Akamai">
+        </div>
+        <div>
+            <a href="/privacy">Privacy</a>
+        </div>
+    </div>
+</div>
+</body></html>'''
+
+check("Akamai sec-if-cpt challenge on HTTP 200",
+    is_blocked(200, AKAMAI_SEC_IF_CPT),
+    True, "sec-if-cpt")
+
+check("Akamai sec-if-cpt challenge after a redirect (301)",
+    is_blocked(301, AKAMAI_SEC_IF_CPT),
+    True, "sec-if-cpt")
+
+check("Akamai sec-if-cpt challenge (single-quoted id)",
+    is_blocked(200, AKAMAI_SEC_IF_CPT.replace('"', "'")),
+    True, "sec-if-cpt")
+
 # --- Cloudflare ---
 check("Cloudflare challenge form",
     is_blocked(403, '''<html><body>
@@ -189,6 +220,15 @@ check("DataDome marketing page (large)",
         'Our solution detects automated traffic using advanced fingerprinting. ' +
         'Competitors like PerimeterX use window._pxAppId for tracking.</p>' +
         '<p>' + 'Marketing content. ' * 1000 + '</p>' +
+        '</body></html>'),
+    False)
+
+check("Article mentioning Akamai and sec-if-cpt-container in its text",
+    is_blocked(200, '<html><head><title>Akamai challenge pages</title></head><body>' +
+        '<h1>How Akamai challenge pages work</h1>' +
+        '<p>The page says "Powered and protected by" Akamai and holds an ' +
+        'element named sec-if-cpt-container.</p>' +
+        '<pre>&lt;div id="sec-if-cpt-container" role="main"&gt;</pre>' +
         '</body></html>'),
     False)
 
