@@ -204,29 +204,65 @@ def test_error_shaped_extracted_data_is_cacheable(site, cache, monkeypatch):
     asyncio.run(run())
 
 
-def test_empty_llm_content_is_retried_instead_of_replayed(site, cache, monkeypatch):
+def _completion_response(content, finish_reason):
+    return SimpleNamespace(
+        usage=SimpleNamespace(
+            completion_tokens=1,
+            prompt_tokens=2,
+            total_tokens=3,
+            completion_tokens_details=None,
+            prompt_tokens_details=None,
+        ),
+        choices=[
+            SimpleNamespace(
+                message=SimpleNamespace(content=content), finish_reason=finish_reason
+            )
+        ],
+    )
+
+
+def test_sync_llm_extraction_rejects_truncated_content(monkeypatch):
+    def complete(*args, **kwargs):
+        return _completion_response('[{"answer":"partial"},{"answer":', "length")
+
+    monkeypatch.setattr(
+        extraction_strategy, "perform_completion_with_backoff", complete
+    )
+    strategy = LLMExtractionStrategy(
+        llm_config=LLMConfig(provider="openai/unused", api_token="test-token"),
+        force_json_response=True,
+    )
+
+    blocks = strategy.extract("https://example.org", 2, "Sample text")
+
+    assert len(blocks) == 1
+    assert blocks[0].get("error") is True, blocks
+    assert blocks[0]["index"] == 2
+    assert "finish_reason: length" in blocks[0]["content"]
+
+
+@pytest.mark.parametrize(
+    ("first_content", "message"),
+    [
+        pytest.param(None, "LLM returned no content", id="empty"),
+        pytest.param(
+            '[{"answer":"partial"},{"answer":',
+            "LLM response was truncated",
+            id="truncated",
+        ),
+    ],
+)
+def test_incomplete_llm_content_is_retried_instead_of_replayed(
+    site, cache, monkeypatch, first_content, message
+):
     calls = 0
 
     async def completion(*args, **kwargs):
         nonlocal calls
         calls += 1
-        return SimpleNamespace(
-            usage=SimpleNamespace(
-                completion_tokens=1,
-                prompt_tokens=2,
-                total_tokens=3,
-                completion_tokens_details=None,
-                prompt_tokens_details=None,
-            ),
-            choices=[
-                SimpleNamespace(
-                    message=SimpleNamespace(
-                        content=None if calls == 1 else '[{"answer":"ok"}]'
-                    ),
-                    finish_reason="length",
-                )
-            ],
-        )
+        if calls == 1:
+            return _completion_response(first_content, "length")
+        return _completion_response('[{"answer":"ok"}]', "stop")
 
     monkeypatch.setattr(utils, "aperform_completion_with_backoff", completion)
     strategy = LLMExtractionStrategy(
@@ -246,10 +282,12 @@ def test_empty_llm_content_is_retried_instead_of_replayed(site, cache, monkeypat
                 crawler_strategy=AsyncHTTPCrawlerStrategy(), verbose=False
             ) as crawler:
                 failed = await crawl(crawler, site, extraction_strategy=strategy)
-                assert "LLM returned no content" in failed.extracted_content
-
                 retried = await crawl(crawler, site, extraction_strategy=strategy)
-                assert retried.cache_status == "miss"
+                assert retried.cache_status == "miss", retried.extracted_content
+
+                blocks = json.loads(failed.extracted_content)
+                assert len(blocks) == 1
+                assert message in blocks[0]["content"]
                 assert json.loads(retried.extracted_content)[0]["answer"] == "ok"
                 assert calls == 2
         finally:
