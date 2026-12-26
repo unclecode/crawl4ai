@@ -64,7 +64,11 @@ class ProxyConfig:
                 ip=ip
             )
         else:
-            raise ValueError(f"Invalid proxy string format: {proxy_str}")
+            # Not echoed: the string may hold a username and password.
+            raise ValueError(
+                "Invalid proxy string format (value not shown, it may contain "
+                "credentials); expected 'ip:port' or 'ip:port:username:password'"
+            )
     
     @staticmethod
     def from_dict(proxy_dict: Dict) -> "ProxyConfig":
