@@ -1825,10 +1825,15 @@ class AsyncUrlSeeder:
         if not query or not documents:
             return [0.0] * len(documents)
 
-        # Tokenize query and documents (simple whitespace tokenization)
-        # For production, consider using a proper tokenizer
-        query_tokens = query.lower().split()
-        tokenized_docs = [doc.lower().split() for doc in documents]
+        from .content_filter_strategy import _tokenize_bm25_text
+
+        # Share segmentation with BM25ContentFilter without stemming or
+        # dropping short words from page titles.
+        def tokenize(text: str) -> List[str]:
+            return [token for token, _ in _tokenize_bm25_text(text)]
+
+        query_tokens = tokenize(query)
+        tokenized_docs = [tokenize(doc) for doc in documents]
 
         # Handle edge case where all documents are empty
         if all(len(doc) == 0 for doc in tokenized_docs):
