@@ -321,6 +321,11 @@ class ASTBuilder(Transformer):
 # --------------------------------------------------------------------------- #
 # 4. Compiler
 # --------------------------------------------------------------------------- #
+def _js_str(s: str) -> str:
+    """Escape raw script text for a single-quoted JavaScript string."""
+    return s.replace("\\", "\\\\").replace("'", "\\'")
+
+
 class Compiler:
     def __init__(self, root: pathlib.Path|None=None):
         self.parser = Lark(GRAMMAR,start="start",parser="lalr")
@@ -386,7 +391,7 @@ class Compiler:
     # JS emitter
     def _emit_js(self, cmd: Cmd) -> str:
         op, a = cmd.op, cmd.args
-        if op == "GO":         return f"window.location.href = '{a[0]}';"
+        if op == "GO":         return f"window.location.href = '{_js_str(a[0])}';"
         if op == "RELOAD":     return "window.location.reload();"
         if op == "BACK":       return "window.history.back();"
         if op == "FORWARD":    return "window.history.forward();"
@@ -397,7 +402,7 @@ class Compiler:
             if kind == "seconds":
                 return f"await new Promise(r=>setTimeout(r,{arg}*1000));"
             if kind == "selector":
-                sel = arg.replace("\\","\\\\").replace("'","\\'")
+                sel = _js_str(arg)
                 return textwrap.dedent(f"""
                     await new Promise((res,rej)=>{{
                       const max = {timeout*1000}, t0 = performance.now();
@@ -421,7 +426,7 @@ class Compiler:
 
         # click-style helpers
         def _js_click(sel, evt="click", button=0, detail=1):
-            sel = sel.replace("'", "\\'")
+            sel = _js_str(sel)
             return textwrap.dedent(f"""
                 (()=>{{
                   const el=document.querySelector('{sel}');
@@ -486,7 +491,7 @@ class Compiler:
             """).strip()
 
         if op == "CLEAR":
-            sel = a[0].replace("'", "\\'")
+            sel = _js_str(a[0])
             return textwrap.dedent(f"""
                 (()=>{{
                   const el=document.querySelector('{sel}');
@@ -500,7 +505,7 @@ class Compiler:
 
         if op == "SET" and len(a) == 2:
             # This is SET for input fields (SET `#field` "value")
-            sel = a[0].replace("'", "\\'")
+            sel = _js_str(a[0])
             val = a[1].replace("'", "\\'")
             return textwrap.dedent(f"""
                 (()=>{{
@@ -592,7 +597,7 @@ class Compiler:
         cond_type = condition[0]
         
         if cond_type == "EXISTS":
-            return f"!!document.querySelector('{condition[1]}')"
+            return f"!!document.querySelector('{_js_str(condition[1])}')"
         elif cond_type == "NOT":
             # Recursively handle the negated condition
             inner_condition = self._emit_condition(condition[1])
