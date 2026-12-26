@@ -24,6 +24,7 @@ import os
 import pathlib
 import re
 import time
+import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Union
@@ -927,15 +928,23 @@ class AsyncUrlSeeder:
             try:
                 async with self.client.stream("GET", url) as r:
                     r.raise_for_status()
-                    # Common Crawl URLs can hold non-ASCII characters: pin UTF-8 so
-                    # the cache does not depend on the system locale.
-                    async with aiofiles.open(path, "w", encoding="utf-8") as fp:
-                        async for line in r.aiter_lines():
-                            rec = json.loads(line)
-                            u = rec["url"]
-                            await fp.write(u+"\n")
-                            if _match(u, pattern):
-                                yield u
+                    # Publish only a complete listing: a caller that stops at
+                    # max_urls, or a dropped connection, ends this loop early and
+                    # the cache has no expiry that would replace a partial file.
+                    tmp_path = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
+                    try:
+                        # Common Crawl URLs can hold non-ASCII characters: pin UTF-8
+                        # so the cache does not depend on the system locale.
+                        async with aiofiles.open(tmp_path, "w", encoding="utf-8") as fp:
+                            async for line in r.aiter_lines():
+                                rec = json.loads(line)
+                                u = rec["url"]
+                                await fp.write(u + "\n")
+                                if _match(u, pattern):
+                                    yield u
+                        os.replace(tmp_path, path)
+                    finally:
+                        tmp_path.unlink(missing_ok=True)
                 return
             except httpx.HTTPStatusError as e:
                 if e.response.status_code == 503 and i < len(retries):
