@@ -77,3 +77,35 @@ def test_mobile_chromium_browsers_use_their_own_tokens(os_type, browser_type):
             assert hints == "", ua  # WebKit on iOS sends no Sec-CH-UA
         else:
             assert ('"Microsoft Edge"' if browser_type == "edge" else '"Google Chrome"') in hints
+
+
+def test_ios_safari_includes_mobile_token():
+    generator = UserAgentGenerator()
+    for _ in range(20):
+        ua = generator.generate(os_type="ios", browser_type="safari")
+        assert re.search(
+            r"AppleWebKit/605\.1\.15 \(KHTML, like Gecko\) Version/[\d.]+ Mobile/15E148 Safari/605\.1\.15$",
+            ua,
+        ), ua
+        assert set(generator.parse_user_agent(ua)) == {"safari"}, ua
+
+
+def test_uagen_generate_client_hints_handles_mobile_browsers():
+    from crawl4ai.user_agent_generator import UAGen, ValidUAGenerator
+
+    generator = UserAgentGenerator()
+    android_edge = generator.generate(os_type="android", browser_type="edge")
+    ios_chrome = generator.generate(os_type="ios", browser_type="chrome")
+    ios_edge = generator.generate(os_type="ios", browser_type="edge")
+    ios_firefox = generator.generate(os_type="ios", browser_type="firefox")
+    desktop_edge = generator.generate(device_type="desktop", browser_type="edge")
+
+    for cls in (UAGen, ValidUAGenerator):
+        edge_hints = cls.generate_client_hints(android_edge)
+        assert '"Microsoft Edge"' in edge_hints, edge_hints
+        assert '"Google Chrome"' not in edge_hints, edge_hints
+        assert cls.generate_client_hints(ios_chrome) == ""
+        assert cls.generate_client_hints(ios_edge) == ""
+        assert cls.generate_client_hints(ios_firefox) == ""
+        assert cls.generate_client_hints(desktop_edge) == generator.generate_client_hints(desktop_edge)
+
