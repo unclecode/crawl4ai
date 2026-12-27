@@ -2616,8 +2616,8 @@ def get_base_domain(url: str) -> str:
         str: The extracted base domain or an empty string if parsing fails.
     """
     try:
-        # Get domain from URL
-        domain = urlparse(url).netloc.lower()
+        # Get domain from URL, without any user:password@ in front of it
+        domain = urlparse(url).netloc.rpartition("@")[2].lower()
         if not domain:
             return ""
 
@@ -2675,8 +2675,8 @@ def is_external_url(url: str, base_domain: str) -> bool:
         if not parsed.netloc:  # Relative URL
             return False
 
-        # Strip port and 'www.' from both domains for comparison
-        url_domain = parsed.netloc.lower().split(":")[0].replace("www.", "")
+        # Strip userinfo, port and 'www.' from both domains for comparison
+        url_domain = parsed.netloc.rpartition("@")[2].lower().split(":")[0].replace("www.", "")
         base = base_domain.lower().split(":")[0].replace("www.", "")
 
         # Check if URL domain ends with base domain
