@@ -14,6 +14,7 @@ from .utils import (
     dumb_css_parser,
     element_style,
     escape_md,
+    escape_md_dunders,
     escape_md_section,
     google_fixed_width_font,
     google_has_height,
@@ -143,6 +144,7 @@ class HTML2Text(html.parser.HTMLParser):
         self.preceding_stressed = False
         self.preceding_data = ""
         self.current_tag = ""
+        self._text_parts: List[Tuple[str, bool]] = []
 
         config.UNIFIABLE["nbsp"] = "&nbsp_place_holder;"
 
@@ -205,10 +207,16 @@ class HTML2Text(html.parser.HTMLParser):
             self.handle_data(ref, True)
 
     def handle_starttag(self, tag: str, attrs: List[Tuple[str, Optional[str]]]) -> None:
+        self._flush_text(tag)
         self.handle_tag(tag, dict(attrs), start=True)
 
     def handle_endtag(self, tag: str) -> None:
+        self._flush_text(tag)
         self.handle_tag(tag, {}, start=False)
+
+    def close(self) -> None:
+        super().close()
+        self._flush_text()
 
     def previousIndex(self, attrs: Dict[str, Optional[str]]) -> Optional[int]:
         """
@@ -922,7 +930,31 @@ class HTML2Text(html.parser.HTMLParser):
             self.out(data)
             self.outcount += 1
 
+    def _flush_text(self, tag: str = "") -> None:
+        if (
+            tag == "wbr"
+            and not self.tag_callback
+            and tag not in getattr(self, "preserve_tags", ())
+        ):
+            return
+        parts, self._text_parts = self._text_parts, []
+        if len(parts) > 1:
+            text = "".join(data for data, _ in parts)
+            if "__" in text and config.RE_MD_DUNDER_MATCHER.search(text):
+                self._handle_data(text)
+                return
+        for data, entity_char in parts:
+            self._handle_data(data, entity_char)
+
     def handle_data(self, data: str, entity_char: bool = False) -> None:
+        # Underscore references and literal text can share one Markdown delimiter.
+        if self.code or self.pre or (entity_char and data not in ("_", "&")):
+            self._flush_text()
+            self._handle_data(data, entity_char)
+        elif data:
+            self._text_parts.append((data, entity_char))
+
+    def _handle_data(self, data: str, entity_char: bool = False) -> None:
         if not data:
             # Data may be empty for some HTML entities. For example,
             # LEFT-TO-RIGHT MARK.
@@ -968,6 +1000,8 @@ class HTML2Text(html.parser.HTMLParser):
                 escape_plus=self.escape_plus,
                 escape_dash=self.escape_dash,
             )
+            if not self.escape_snob and "__" in data:
+                data = escape_md_dunders(data, self.bypass_tables)
         self.preceding_data = data
         self.o(data, puredata=True)
 
