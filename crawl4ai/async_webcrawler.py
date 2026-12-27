@@ -541,7 +541,17 @@ class AsyncWebCrawler:
 
                                 # Check if blocked (skip for raw: URLs —
                                 # caller-provided content, anti-bot N/A)
-                                if _is_raw_url or async_response.placeholder_html:
+                                # A binary download comes with no page, or with the
+                                # browser's blank one. An empty file is still checked,
+                                # so it can be retried.
+                                binary_download = html in (
+                                    "",
+                                    "<html><head></head><body></body></html>",
+                                ) and any(
+                                    os.path.isfile(f) and os.path.getsize(f)
+                                    for f in async_response.downloaded_files or []
+                                )
+                                if _is_raw_url or async_response.placeholder_html or binary_download:
                                     _blocked = False
                                     _block_reason = ""
                                 else:
