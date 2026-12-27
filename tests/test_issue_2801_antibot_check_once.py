@@ -290,6 +290,38 @@ async def test_download_is_not_marked_blocked():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("html", ["", "<html><head></head><body></body></html>"])
+async def test_binary_download_skips_retries_and_fallback(tmp_path, html):
+    file = tmp_path / "file.zip"
+    file.write_bytes(b"PK")
+    response = _response(html, downloaded_files=[str(file)])
+    result = await _run(
+        "http://127.0.0.1:1/file.zip",
+        ScriptedStrategy([response, response]),
+        max_retries=1,
+        fallback_fetch_function=_fallback_with_marker,
+    )
+    assert result.crawl_stats["attempts"] == 1
+    assert result.crawl_stats["fallback_fetch_used"] is False
+    assert result.downloaded_files == [str(file)]
+
+
+@pytest.mark.asyncio
+async def test_empty_download_is_retried(tmp_path):
+    file = tmp_path / "file.json"
+    file.touch()
+    result = await _run(
+        "http://127.0.0.1:1/file.json",
+        ScriptedStrategy(
+            [_response("", downloaded_files=[str(file)]), _response(NORMAL_HTML)]
+        ),
+        max_retries=1,
+    )
+    assert result.crawl_stats["attempts"] == 2
+    assert not result.downloaded_files
+
+
+@pytest.mark.asyncio
 async def test_placeholder_html_is_never_checked(calls):
     strategy = ScriptedStrategy([_response("<html>stub</html>", placeholder_html=True)])
     await _run("http://127.0.0.1:1/doc.pdf", strategy)
