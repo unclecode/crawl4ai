@@ -2194,7 +2194,7 @@ class CrawlerRunConfig():
             self.table_extraction = table_extraction
 
         # Link and Domain Handling Parameters
-        self.exclude_social_media_domains = (
+        self.exclude_social_media_domains = list(
             exclude_social_media_domains or SOCIAL_MEDIA_DOMAINS
         )
         self.exclude_external_links = exclude_external_links

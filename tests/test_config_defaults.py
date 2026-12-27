@@ -134,6 +134,13 @@ class TestExplicitOverride:
 
 
 class TestMutableIsolation:
+    def test_social_media_domains_do_not_leak_between_crawls(self):
+        original = CrawlerRunConfig()
+        other = original.clone()
+        other.exclude_social_media_domains.append("social.example")
+        assert "social.example" not in original.exclude_social_media_domains
+        assert "social.example" not in CrawlerRunConfig().exclude_social_media_domains
+
     def test_list_default_not_shared(self):
         BrowserConfig.set_defaults(cookies=[{"name": "a", "value": "1"}])
         c1 = BrowserConfig()
