@@ -224,6 +224,35 @@ class TestDeepCrawlOutput:
             assert 'https://example.com/about' in content
             assert 'https://example.com/contact' in content
 
+    def test_deep_crawl_reports_failed_pages_and_keeps_the_rest(
+        self, runner, mock_crawl_results, tmp_path
+    ):
+        """Test that failed pages do not stop the output of the others"""
+        output_file = tmp_path / "output.md"
+        # "about" was flagged as blocked but has content, "broken" never loaded
+        mock_crawl_results[1].success = False
+        mock_crawl_results[1].error_message = "Blocked by anti-bot protection"
+        broken = CrawlResult(
+            url="https://example.com/broken",
+            html="",
+            success=False,
+            error_message="net::ERR_EMPTY_RESPONSE",
+        )
+        mock_crawl_results.insert(1, broken)
+
+        with patch("crawl4ai.cli.anyio.run", return_value=mock_crawl_results):
+            args = ["crawl", "https://example.com", "--deep-crawl", "bfs", "-o", "md"]
+            result = runner.invoke(cli, [*args, "-O", str(output_file)])
+
+        assert result.exit_code == 0, f"CLI failed with: {result.output}"
+        assert "https://example.com/broken: net::ERR_EMPTY_RESPONSE" in result.output
+        assert "https://example.com/about: Blocked by anti-bot" in result.output
+        content = output_file.read_text()
+        assert "https://example.com/broken" not in content
+        assert "Homepage" in content
+        assert "About us page content" in content
+        assert "Contact information" in content
+
     def test_single_crawl_markdown_output_unchanged(self, runner):
         """Test that single (non-deep) crawl still works correctly"""
         markdown = MarkdownGenerationResult(
@@ -284,6 +313,29 @@ def test_crawler_param_cache_mode_is_honored(runner):
     from crawl4ai import CacheMode
     assert _crawler_cfg(runner, "-c", "cache_mode=enabled").cache_mode == CacheMode.ENABLED
     assert _crawler_cfg(runner, "-c", "cache_mode=enabled", "-bc").cache_mode == CacheMode.BYPASS
+
+
+@pytest.mark.parametrize("args", ["-o md", "-o md-fit", "-o json", "-q hi"])
+def test_failed_crawl_shows_its_error_and_keeps_the_output_file(
+    runner, sample_configs, tmp_path, args
+):
+    failed = CrawlResult(
+        url="https://example.com",
+        html="",
+        success=False,
+        error_message="net::ERR_NAME_NOT_RESOLVED",
+    )
+    output_file = tmp_path / "output.md"
+    output_file.write_text("earlier output")
+    command = ["crawl", "https://example.com", *args.split(), "-O", str(output_file)]
+    # -o json needs an extractor
+    command += ["-e", sample_configs["extract_css.yml"]]
+    command += ["-s", sample_configs["css_schema.json"]]
+    with patch("crawl4ai.cli.anyio.run", return_value=failed):
+        result = runner.invoke(cli, command)
+    assert result.exit_code == 1
+    assert "Error: net::ERR_NAME_NOT_RESOLVED" in result.output
+    assert output_file.read_text() == "earlier output"
 
 
 if __name__ == '__main__':

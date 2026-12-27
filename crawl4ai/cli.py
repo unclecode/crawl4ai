@@ -1232,6 +1232,20 @@ Always return valid, properly formatted JSON."""
             main_result = result
             all_results = [result]
 
+        # A page that failed to load has no markdown; one flagged as blocked still does.
+        # -o all shows both. For the other outputs, report the failure on stderr before
+        # the output file is opened, and go on with the pages that have content.
+        if question or output != "all":
+            pages = [r for r in all_results if r.markdown is not None]
+            if not pages:
+                raise click.ClickException(
+                    main_result.error_message or "The crawl returned no content"
+                )
+            for r in all_results:
+                if not r.success:
+                    click.echo(f"Warning: {r.url}: {r.error_message}", err=True)
+            main_result, all_results = pages[0], pages
+
         # Handle question
         if question:
             provider, token = setup_llm_config()
