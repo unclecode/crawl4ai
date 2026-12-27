@@ -47,11 +47,19 @@ class ScoringStats:
         return self._total_score / self._urls_scored if self._urls_scored else 0.0
 
     def get_min(self) -> float:
-        """Return the minimum score observed, or 0.0 if no URLs were scored."""
+        """Return the minimum score observed.
+
+        Returns 0.0 when no URLs were scored; check ``_urls_scored`` to
+        distinguish from an observed 0.0 score.
+        """
         return self._min_score if self._min_score is not None else 0.0
 
     def get_max(self) -> float:
-        """Return the maximum score observed, or 0.0 if no URLs were scored."""
+        """Return the maximum score observed.
+
+        Returns 0.0 when no URLs were scored; check ``_urls_scored`` to
+        distinguish from an observed 0.0 score.
+        """
         return self._max_score if self._max_score is not None else 0.0
 class URLScorer(ABC):
     __slots__ = ('_weight', '_stats')
