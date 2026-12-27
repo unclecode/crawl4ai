@@ -77,6 +77,41 @@ PRODUCT_CSS_SCHEMA_WITH_ID = {
 }
 
 
+@pytest.mark.parametrize(
+    "strategy, selector",
+    [
+        (JsonCssExtractionStrategy, "article"),
+        (JsonLxmlExtractionStrategy, "article"),
+        (JsonXPathExtractionStrategy, "//article"),
+    ],
+)
+def test_computed_field_sees_base_and_child_fields(strategy, selector):
+    schema = {
+        "baseSelector": selector,
+        "baseFields": [{"name": "sku", "type": "attribute", "attribute": "data-sku"}],
+        "fields": [
+            {"name": "name", "type": "text", "selector": "h2"},
+            {
+                "name": "label",
+                "type": "computed",
+                "function": lambda item: f"{item['sku']} - {item['name']}",
+                "default": "No SKU",
+            },
+        ],
+    }
+    html = """
+        <article data-sku="A1"><h2>Notebook</h2></article>
+        <article><h2>Pen</h2></article>
+        <article data-sku="B2"><h2>Folder</h2></article>
+    """
+
+    assert strategy(schema=schema).extract("https://example.org/", html) == [
+        {"sku": "A1", "name": "Notebook", "label": "A1 - Notebook"},
+        {"name": "Pen", "label": "No SKU"},
+        {"sku": "B2", "name": "Folder", "label": "B2 - Folder"},
+    ]
+
+
 @pytest.mark.asyncio
 async def test_css_extract_products(local_server):
     """Extract all 5 products from /products using JsonCssExtractionStrategy.
