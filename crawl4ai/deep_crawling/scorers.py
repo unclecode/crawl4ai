@@ -189,11 +189,13 @@ class KeywordRelevanceScorer(URLScorer):
     
     
     def _calculate_score(self, url: str) -> float:
-        """Fast string matching without regex or byte conversion"""
+        """Match keywords in the URL as given and with its percent-encoding decoded"""
+        decoded_url = unquote(url)
         if not self._case_sensitive:
             url = url.lower()
+            decoded_url = decoded_url.lower()
             
-        matches = sum(1 for k in self._keywords if k in url)
+        matches = sum(1 for k in self._keywords if k in url or k in decoded_url)
         
         # Fast return paths
         if not matches:
