@@ -2616,8 +2616,8 @@ class RegexExtractionStrategy(ExtractionStrategy):
         "url":             r"https?://[^\s\"'<>]+",
         "ipv4":            r"(?:\d{1,3}\.){3}\d{1,3}",
         "ipv6":            r"[A-F0-9]{1,4}(?::[A-F0-9]{1,4}){7}",
-        # IDs
-        "uuid":            r"[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+        # IDs (versions 1-8, RFC 9562)
+        "uuid":            r"[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
         # Money / numbers
         "currency":        r"(?:USD|EUR|RM|\$|€|£)\s?\d+(?:[.,]\d{2})?",
         "percentage":      r"\d+(?:\.\d+)?%",
