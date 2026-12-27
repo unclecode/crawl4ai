@@ -1,7 +1,7 @@
 from abc import ABC, abstractmethod
 import inspect
 from typing import Any, List, Dict, Optional, Tuple, Pattern, Union
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor
 import json
 import time
 from enum import IntFlag, auto
@@ -115,7 +115,7 @@ class ExtractionStrategy(ABC):
 
     def run(self, url: str, sections: List[str], *q, **kwargs) -> List[Dict[str, Any]]:
         """
-        Process sections of text in parallel by default.
+        Process sections in parallel and return their blocks in input order.
 
         :param url: The URL of the webpage.
         :param sections: List of sections (strings) to process.
@@ -127,7 +127,7 @@ class ExtractionStrategy(ABC):
                 executor.submit(self.extract, url, section, **kwargs)
                 for section in sections
             ]
-            for future in as_completed(futures):
+            for future in futures:
                 extracted_content.extend(future.result())
         return extracted_content
 
@@ -783,7 +783,8 @@ class LLMExtractionStrategy(ExtractionStrategy):
 
     def run(self, url: str, sections: List[str]) -> List[Dict[str, Any]]:
         """
-        Process sections sequentially with a delay for rate limiting issues, specifically for LLMExtractionStrategy.
+        Return blocks in chunk order. Groq requests run sequentially with a delay.
+        Other providers process chunks in parallel.
 
         Args:
             url: The URL of the webpage.
@@ -808,11 +809,6 @@ class LLMExtractionStrategy(ExtractionStrategy):
                 )
                 time.sleep(0.5)  # 500 ms delay between each processing
         else:
-            # Parallel processing using ThreadPoolExecutor
-            # extract_func = partial(self.extract, url)
-            # for ix, section in enumerate(merged_sections):
-            #     extracted_content.append(extract_func(ix, section))
-
             with ThreadPoolExecutor(max_workers=4) as executor:
                 extract_func = partial(self.extract, url)
                 futures = [
@@ -820,7 +816,8 @@ class LLMExtractionStrategy(ExtractionStrategy):
                     for ix, section in enumerate(merged_sections)
                 ]
 
-                for future in as_completed(futures):
+                # All chunks have been submitted. Match the order returned by arun.
+                for future in futures:
                     try:
                         extracted_content.extend(future.result())
                     except Exception as e:
