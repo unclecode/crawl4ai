@@ -9,6 +9,7 @@ from collections import deque
 from bs4 import NavigableString, Comment, PageElement
 
 from .utils import (
+    _is_layout_role,
     clean_tokens,
     perform_completion_with_backoff,
     escape_json_string,
@@ -966,7 +967,7 @@ class PruningContentFilter(RelevantContentFilter):
         """
         if self._tag_name(node) != "table":
             return []
-        if (node.get("role") or "").strip().lower() in ("presentation", "none"):
+        if _is_layout_role(node.get("role")):
             return []
 
         parts = []
@@ -1002,6 +1003,14 @@ class PruningContentFilter(RelevantContentFilter):
         widths = []  # of the rows that hold more than a title or a footer
         page_rows = link_len = text_len = 0
         for cells, data in body:
+            # A full-width group title is not a page heading in a data row.
+            if (
+                header_width > 1
+                and len(cells) == 1
+                and cells[0].get("colspan") == str(header_width)
+                and self._is_group_heading(cells[0])
+            ):
+                continue
             row_header = row_header or 0 < len(data) < len(cells)
             has_page_content = False
             for cell in cells:
@@ -1022,6 +1031,16 @@ class PruningContentFilter(RelevantContentFilter):
         else:
             is_data = not page_rows and len(widths) > 1 and len(set(widths)) == 1
         return parts if is_data else []
+
+    def _is_group_heading(self, cell):
+        children = [
+            c for c in self._contents(cell) if not isinstance(c, str) or c.strip()
+        ]
+        return (
+            len(children) == 1
+            and self._tag_name(children[0]) in self.header_tags
+            and not self._scan_cell(children[0])[0]
+        )
 
     def _scan_cell(self, cell):
         """

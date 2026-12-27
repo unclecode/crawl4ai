@@ -101,7 +101,7 @@ if __name__ == "__main__":
 - **Link density** – Penalizes sections that are mostly links.  
 - **Tag importance** – e.g., an `<article>` or `<p>` might be more important than a `<div>`.  
 - **Structural context** – If a node is deeply nested or in a suspected sidebar, it might be deprioritized.
-- **Tables** – When a data table is kept, all its rows and cells are kept, so values stay under their column headers. Only the content inside the cells is scored. Tables that lay out a page are pruned cell by cell.
+- **Tables** – Both pruning filters score the table first. If they keep it and recognize it as a data table, they preserve its rows and cells so columns stay aligned. Content inside a cell can still be removed. The default crawler keeps `role="presentation"` and `role="none"` on `<table>` in `result.cleaned_html` and `result.fit_html`. The filters score cells in these layout tables individually. An unmarked menu above several rows can look like data, and a single-column table without `<thead>` can be missed.
 
 ---
 

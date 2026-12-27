@@ -1,7 +1,7 @@
 """PruningContentFilter must not cut single cells out of a data table it keeps.
 
-Every <td> was scored on its own, so short cells (`10`, `True`, an empty
-default) were removed and the rest of the row moved left: the description showed
+Every <td> was scored on its own, so a short or empty cell could be
+removed and the rest of the row moved left: the description showed
 up in the "Default" column. Tables that only lay out a page are still pruned
 cell by cell, otherwise their navigation cells would come back.
 """
@@ -11,7 +11,7 @@ import warnings
 import pytest
 from bs4 import BeautifulSoup
 
-from crawl4ai import DefaultMarkdownGenerator
+from crawl4ai import AsyncWebCrawler, CrawlerRunConfig, DefaultMarkdownGenerator
 from crawl4ai.content_filter_strategy import PruningContentFilter
 from crawl4ai.content_filter_strategy_lxml import PruningContentFilterLXML
 
@@ -89,6 +89,16 @@ def test_data_table_keeps_every_cell(engine, html, threshold_type):
     assert grid(table) == grid(BeautifulSoup(html, "lxml").table)
 
 
+@pytest.mark.parametrize("tag", ["th", "td"])
+def test_group_heading_above_one_data_row(engine, tag):
+    html = f"""<table>
+        <tr><th>Parameter</th><th>Default</th><th>Description</th></tr>
+        <tr><{tag} colspan="3"><h3>Scrolling options</h3></{tag}></tr>
+        <tr><td>scroll_count</td><td><code>10</code></td><td>Maximum number of scrolls to perform</td></tr>
+        </table>"""
+    assert grid(prune(engine, html).table) == grid(BeautifulSoup(html, "lxml").table)
+
+
 def test_fit_markdown_rows_match_raw_markdown(engine):
     generator = DefaultMarkdownGenerator(content_filter=engine(**README))
     result = generator.generate_markdown(f"<html><body>{INTRO}{OPTIONS}</body></html>")
@@ -141,6 +151,103 @@ def test_layout_table_still_loses_its_navigation(engine, html):
     text = prune(engine, html).get_text()
     assert "Archimedes" in text
     assert "Shop" not in text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("source", ["cleaned_html", "raw_html", "fit_html"])
+@pytest.mark.parametrize("role", ["presentation", " NoNe "])
+async def test_layout_role_survives_processing(engine, source, role):
+    crawler = AsyncWebCrawler()
+    generator = DefaultMarkdownGenerator(content_filter=engine(**README))
+    if source != "cleaned_html":
+        generator.content_source = source
+    config = CrawlerRunConfig(markdown_generator=generator)
+
+    async def process(table):
+        return await crawler.aprocess_html(
+            url="https://example.com/",
+            html=f"<html><body><main>{INTRO}{table}</main></body></html>",
+            extracted_content=None,
+            config=config,
+            screenshot_data=None,
+            pdf_data=None,
+            verbose=False,
+        )
+
+    layout = LAYOUTS["role"].replace("presentation", role)
+    result = await process(layout)
+    unmarked = await process(layout.replace(f' role="{role}"', ""))
+    marked_table = f'<table role="{role}">'
+    assert result.cleaned_html == unmarked.cleaned_html.replace("<table>", marked_table)
+    assert result.fit_html == unmarked.fit_html.replace("<table>", marked_table)
+    assert result.markdown.raw_markdown == unmarked.markdown.raw_markdown
+    assert "Archimedes" in result.markdown.fit_markdown
+    assert "Shop" in unmarked.markdown.fit_markdown
+    # Schema preprocessing removes href, so even a scored menu may survive.
+    if source != "fit_html":
+        assert "Shop" not in result.markdown.fit_markdown
+    assert unmarked.markdown.fit_html.count("<td") == 4
+    assert result.markdown.fit_html.count("<td") == (3 if source == "fit_html" else 2)
+
+
+@pytest.mark.asyncio
+async def test_cleaning_keeps_only_layout_table_roles():
+    html = (
+        '<html><body><p role="none">Text</p>'
+        '<table role="grid"><tr><td role="presentation">One</td></tr></table>'
+        '<table class="layout" role="presentation" style="color:red">'
+        "<tr><td>Two</td></tr></table></body></html>"
+    )
+    result = await AsyncWebCrawler().aprocess_html(
+        url="https://example.com/",
+        html=html,
+        extracted_content=None,
+        config=CrawlerRunConfig(),
+        screenshot_data=None,
+        pdf_data=None,
+        verbose=False,
+    )
+    expected = (
+        "<html><body>\n<p>Text</p>\n"
+        "<table><tr><td>One</td></tr></table>\n"
+        '<table class="layout" role="presentation"><tr><td>Two</td></tr></table>\n'
+        "</body></html>"
+    )
+    assert result.cleaned_html == expected
+    assert result.fit_html == expected.replace("\n", "")
+
+
+@pytest.mark.asyncio
+async def test_layout_role_stays_with_its_table(engine):
+    config = CrawlerRunConfig(
+        excluded_selector=".skip",
+        markdown_generator=DefaultMarkdownGenerator(content_filter=engine(**README)),
+    )
+    layout = LAYOUTS["role"]
+    data = layout.replace('role="presentation"', 'role="table"')
+    removed = layout.replace("<table", '<table class="skip"')
+    result = await AsyncWebCrawler().aprocess_html(
+        url="https://example.com/",
+        html=f"<html><body>{INTRO}{removed}{data}{layout}{data}</body></html>",
+        extracted_content=None,
+        config=config,
+        screenshot_data=None,
+        pdf_data=None,
+        verbose=False,
+    )
+    tables = BeautifulSoup(result.markdown.fit_html, "lxml").find_all("table")
+    assert ["Shop" in t.get_text() for t in tables] == [True, False, True]
+
+
+def test_spanning_navigation_is_not_a_group_heading(engine):
+    html = f"""<table>
+        <tr><th>Menu</th><th>Letters</th></tr>
+        <tr><td colspan="2">{NAV}</td></tr>
+        <tr><td></td><td><p>{ARTICLE}</p></td></tr></table>"""
+    table = prune(engine, html).table
+    assert "Archimedes" in table.get_text()
+    assert "Shop" not in table.get_text()
+    assert grid(table)[-1] == [ARTICLE]
 
 
 def test_th_navigation_bar_is_not_a_column_header(engine):

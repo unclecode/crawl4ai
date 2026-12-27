@@ -114,6 +114,8 @@ print(len(result.html))
 
 ### 2.2 **`cleaned_html`** *(Optional[str])*  
 **What**: A sanitized HTML version—scripts, styles, or excluded tags are removed based on your `CrawlerRunConfig`.  
+The default scraper keeps `role="presentation"` and `role="none"` on `<table>` so pruning can identify layout tables. The same rule applies to the preprocessed HTML in `result.fit_html`.
+
 **Usage**:
 ```python
 print(result.cleaned_html[:500])  # Show a snippet
@@ -411,7 +413,7 @@ async def handle_result(result: CrawlResult):
 
 1. **Deprecated legacy properties of CrawlResult**  
    - `markdown_v2` - Removed in v0.5 and now raises `AttributeError`. Use `result.markdown` instead.
-   - `fit_markdown` and `fit_html` - No longer top-level properties in v0.5. Use `result.markdown.fit_markdown` and `result.markdown.fit_html`.
+   - Use `result.markdown.fit_markdown` and `result.markdown.fit_html` for filtered content. The top-level `result.fit_html` holds HTML preprocessed for extraction.
 
 2. **Fit Content**  
    - **`fit_markdown`** and **`fit_html`** appear in MarkdownGenerationResult, only if you used a content filter (like **PruningContentFilterLXML** or **BM25ContentFilter**) inside your **MarkdownGenerationStrategy** or set them directly.  
