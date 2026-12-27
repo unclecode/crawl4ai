@@ -2581,8 +2581,11 @@ def quick_extract_links(html: str, base_url: str) -> Dict[str, List[Dict[str, st
         if not href or href.startswith(("#", "javascript:", "mailto:", "tel:")):
             continue
 
-        # Normalize URL
-        normalized = normalize_url_for_deep_crawl(href, base_url)
+        try:
+            normalized = normalize_url_for_deep_crawl(href, base_url)
+        except ValueError:
+            # A malformed href (e.g. an unmatched IPv6 bracket) affects only this link.
+            continue
         if not normalized or normalized in seen:
             continue
         seen.add(normalized)

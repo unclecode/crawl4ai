@@ -98,6 +98,21 @@ class TestQuickExtractLinks:
         assert result["internal"] == []
         assert result["external"] == []
 
+    @pytest.mark.parametrize("bad_href", ["//[broken", "https://broken]/path"])
+    def test_skips_malformed_href_without_losing_other_links(self, bad_href):
+        html = (
+            '<a href="guide">Guide</a>'
+            f'<a href="{bad_href}">Broken</a>'
+            '<a href="https://other.org/news">News</a>'
+        )
+
+        result = quick_extract_links(html, "https://example.com/docs/")
+
+        assert result == {
+            "internal": [{"href": "https://example.com/docs/guide", "text": "Guide"}],
+            "external": [{"href": "https://other.org/news", "text": "News"}],
+        }
+
     def test_empty_html(self):
         """Test handling of empty HTML."""
         result = quick_extract_links("", "https://example.com")
