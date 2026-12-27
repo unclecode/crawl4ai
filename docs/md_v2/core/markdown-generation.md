@@ -107,6 +107,7 @@ Some commonly used `options`:
 - **`ignore_links`** (bool): Whether to remove all hyperlinks in the final markdown.  
 - **`ignore_images`** (bool): Remove all `![image]()` references.  
 - **`escape_html`** (bool): Turn HTML entities into text (default is often `True`).  
+- **`escape_snob`** (bool): Escape Markdown punctuation throughout ordinary text. This defaults to `False` for more readable Markdown. In plain text, paired underscores in names such as `__slots__`, `obj.__class__.__name__` and `pkg/__init__.py` are still escaped to prevent bold formatting. For example, `\_\_init\_\_.py` in raw Markdown renders as `__init__.py`.
 - **`body_width`** (int): Wrap text at N characters. `0` or `None` means no wrapping.  
 - **`skip_internal_links`** (bool): If `True`, omit `#localAnchors` or internal links referencing the same page.  
 - **`include_sup_sub`** (bool): Attempt to handle `<sup>` / `<sub>` in a more readable way.

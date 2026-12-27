@@ -67,6 +67,12 @@ RE_ORDERED_LIST_MATCHER = re.compile(r"\d+\.\s")
 RE_UNORDERED_LIST_MATCHER = re.compile(r"[-\*\+]\s")
 RE_MD_CHARS_MATCHER = re.compile(r"([\\\[\]\(\)])")
 RE_MD_CHARS_MATCHER_ALL = re.compile(r"([`\*_{}\[\]\(\)#!])")
+RE_MD_DUNDER_MATCHER = re.compile(
+    r"(?<![\w+.-])(?:(?:[a-z][a-z0-9+.-]*:)?//|www\.|mailto:|(?:[a-z0-9-]+\.)+[a-z]{2,}/)\S+"
+    r"|(?<!`)(?P<ticks>`+)(?!`)[^`\n]*(?P=ticks)(?!`)"
+    r"|(?<!\w)(?P<name>__[^\W_]\w*?(?<!_)__)(?!\w)",
+    re.IGNORECASE,
+)
 
 # to find links in the text
 RE_LINK = re.compile(r"(\[.*?\] ?\(.*?\))|(\[.*?\]:.*?)")

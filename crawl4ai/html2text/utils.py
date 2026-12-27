@@ -204,6 +204,14 @@ def escape_md(text: str) -> str:
     return config.RE_MD_CHARS_MATCHER.sub(r"\\\1", text)
 
 
+def escape_md_dunders(text: str, bypass_tables: bool = False) -> str:
+    # HTML table cells may be rendered without Markdown backslash processing.
+    pair = "&#95;&#95;" if bypass_tables else r"\_\_"
+    return config.RE_MD_DUNDER_MATCHER.sub(
+        lambda m: pair + m["name"][2:-2] + pair if m["name"] else m[0], text
+    )
+
+
 def escape_md_section(
     text: str,
     escape_backslash: bool = True,
