@@ -2926,7 +2926,7 @@ class AsyncHTTPCrawlerStrategy(AsyncCrawlerStrategy):
                     if not (200 <= response.status < 300):
                         raise HTTPStatusError(
                             response.status,
-                            f"Unexpected status code for {url}"
+                            f"Unexpected status code for {self._redact_proxy_credentials(url, proxy_url)}"
                         )
 
                     response_headers = dict(response.headers)
@@ -2977,6 +2977,10 @@ class AsyncHTTPCrawlerStrategy(AsyncCrawlerStrategy):
 
                     await self.hooks['after_request'](result)
                     return result
+
+            except HTTPStatusError as e:
+                await self.hooks['on_error'](e)
+                raise
 
             except aiohttp.ServerTimeoutError as e:
                 await self.hooks['on_error'](e)

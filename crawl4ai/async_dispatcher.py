@@ -326,7 +326,7 @@ class MemoryAdaptiveDispatcher(BaseDispatcher):
             # Handle rate limiting
             if self.rate_limiter and result.status_code:
                 if not self.rate_limiter.update_delay(url, result.status_code):
-                    error_message = f"Rate limit retry count exceeded for domain {urlparse(url).netloc}"
+                    error_message = f"Rate limit retry count exceeded for domain {urlparse(url).hostname}"
                     if self.monitor:
                         self.monitor.update_task(task_id, status=CrawlStatus.FAILED)
                         
@@ -708,7 +708,7 @@ class SemaphoreDispatcher(BaseDispatcher):
 
                 if self.rate_limiter and result.status_code:
                     if not self.rate_limiter.update_delay(url, result.status_code):
-                        error_message = f"Rate limit retry count exceeded for domain {urlparse(url).netloc}"
+                        error_message = f"Rate limit retry count exceeded for domain {urlparse(url).hostname}"
                         if self.monitor:
                             self.monitor.update_task(task_id, status=CrawlStatus.FAILED)
                         return CrawlerTaskResult(
