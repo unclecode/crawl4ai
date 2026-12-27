@@ -3204,6 +3204,11 @@ class HeadPeekr:
         title_match = re.search(r'<title>(.*?)</title>', head_content, re.IGNORECASE | re.DOTALL)
         return title_match.group(1) if title_match else None
 
+
+def _is_layout_role(role):
+    return (role or "").strip().lower() in ("presentation", "none")
+
+
 def preprocess_html_for_schema(html_content, text_threshold=100, attr_value_threshold=200, max_size=100000):
     """
     Preprocess HTML to reduce size while preserving structure for schema generation.
@@ -3255,6 +3260,8 @@ def preprocess_html_for_schema(html_content, text_threshold=100, attr_value_thre
 
             # This is more aggressive than the previous version
             attribs_to_keep = {'id', 'class', 'name', 'type', 'value'}
+            if element.tag == 'table' and _is_layout_role(element.get('role')):
+                attribs_to_keep.add('role')
 
             # attributes_hates_truncate = ['id', 'class', "data-"]
 

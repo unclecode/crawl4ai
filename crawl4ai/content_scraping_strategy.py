@@ -20,6 +20,7 @@ from bs4 import PageElement, Tag
 from urllib.parse import urljoin
 from requests.exceptions import InvalidSchema
 from .utils import (
+    _is_layout_role,
     extract_metadata,
     normalize_url,
     is_external_url,
@@ -668,7 +669,7 @@ class LXMLWebScrapingStrategy(ContentScrapingStrategy):
         self, root: lhtml.HtmlElement, important_attrs=None, keep_data_attributes=False
     ) -> lhtml.HtmlElement:
         """
-        Removes all attributes from each element (including root) except those in `important_attrs`.
+        Keep `important_attrs` and layout table roles on each element (including root).
         If `keep_data_attributes=True`, also retain any attribute starting with 'data-'.
 
         Returns the same root element, mutated in-place, for fluent usage.
@@ -688,8 +689,11 @@ class LXMLWebScrapingStrategy(ContentScrapingStrategy):
             new_attribs = {}
 
             for attr_name, attr_val in old_attribs.items():
-                # If it's an important attribute, keep it
-                if attr_name in important_attrs:
+                if attr_name in important_attrs or (
+                    attr_name == "role"
+                    and el.tag == "table"
+                    and _is_layout_role(attr_val)
+                ):
                     new_attribs[attr_name] = attr_val
                 # Or if keep_data_attributes is True and it's a 'data-*' attribute
                 elif keep_data_attributes and attr_name.startswith("data-"):
