@@ -13,6 +13,7 @@ Validation Strategy:
 5. Otherwise → cache is STALE, need full recrawl
 """
 
+import codecs
 import httpx
 from dataclasses import dataclass
 from typing import Optional, Tuple
@@ -236,6 +237,7 @@ class CacheValidator:
                 chunks = []
                 total_bytes = 0
                 max_bytes = 65536
+                content = b""
 
                 async for chunk in response.aiter_bytes(4096):
                     chunks.append(chunk)
@@ -248,7 +250,12 @@ class CacheValidator:
                     if total_bytes >= max_bytes:
                         break
 
-                html = content.decode('utf-8', errors='replace')
+                encoding = response.charset_encoding or "utf-8"
+                try:
+                    codecs.lookup(encoding)
+                except LookupError:
+                    encoding = "utf-8"
+                html = content.decode(encoding, errors='replace')
 
                 # Extract just the head section
                 head_end = html.lower().find('</head>')
