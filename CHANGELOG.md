@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `URLPatternFilter(..., use_glob=False)` now compiles string patterns as regular expressions (matched via `re.search` against the full URL) and raises `ValueError` chained from `re.error` on invalid regex syntax.
 - Cloud links follow one rule: the product name links to https://crawl4ai.com/ with no tracking, and an offer ("Get a free API key", "1,000 free credits") links to https://crawl4ai.com/signin/ with a ref tag. The CLI notice, the README, the Docker Hub page and the docs follow it.
 - PyPI project URLs: Homepage is https://crawl4ai.com/, the GitHub repository is listed as Source.
 

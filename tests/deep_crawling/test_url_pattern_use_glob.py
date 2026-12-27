@@ -1,5 +1,7 @@
 import re
 
+import pytest
+
 from crawl4ai.async_configs import CrawlerRunConfig
 from crawl4ai.deep_crawling import BFSDeepCrawlStrategy, FilterChain, URLPatternFilter
 
@@ -84,3 +86,14 @@ def test_trusted_dump_load_roundtrip_preserves_use_glob_false():
     assert loaded_filter.use_glob is False
     assert loaded_filter.apply("https://example.com/blog/2024/intro") is True
     assert loaded_filter.apply("https://example.com/blog/2023/intro") is False
+
+
+def test_use_glob_false_invalid_regex_raises_value_error_chained_from_re_error():
+    with pytest.raises(ValueError, match="use_glob=False") as exc_info:
+        URLPatternFilter(patterns=["*.html"], use_glob=False)
+    assert isinstance(exc_info.value.__cause__, re.error)
+
+
+def test_use_glob_true_invalid_heuristic_regex_still_raises_re_error():
+    with pytest.raises(re.error):
+        URLPatternFilter(patterns=["^[unclosed"], use_glob=True)
