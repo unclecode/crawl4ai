@@ -141,6 +141,7 @@ def clean_pdf_text_to_html(page_number, text):
             
         # Detect authors
         if page_number == 1 and author_pattern.match(line):
+            flush_paragraph()
             authors = re.sub(r'[†â€]', '', line)
             authors = re.split(r', | and ', authors)
             formatted_authors = []
@@ -161,12 +162,14 @@ def clean_pdf_text_to_html(page_number, text):
             
         # Detect affiliation
         if affiliation_pattern.match(line):
+            flush_paragraph()
             escaped_line = html.escape(line)
             output.append(f'<p><em>{escaped_line}</em></p>')
             continue
             
         # Detect emails
         if email_pattern.match(line):
+            flush_paragraph()
             escaped_line = html.escape(line)
             output.append(f'<p><code>{escaped_line}</code></p>')
             continue
@@ -280,6 +283,7 @@ def clean_pdf_text(page_number, text):
                     
         # Detect authors
         if page_number == 1 and author_pattern.match(line):
+            flush_paragraph()
             # Clean and format author names
             authors = re.sub(r'[†â€]', '', line)  # Remove affiliation markers
             authors = re.split(r', | and ', authors)
@@ -302,11 +306,13 @@ def clean_pdf_text(page_number, text):
             
         # Detect affiliation
         if affiliation_pattern.match(line):
+            flush_paragraph()
             output.append(f'*{line}*')
             continue
             
         # Detect emails
         if email_pattern.match(line):
+            flush_paragraph()
             output.append(f'`{line}`')
             continue
             
