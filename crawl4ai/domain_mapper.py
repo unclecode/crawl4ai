@@ -531,17 +531,27 @@ class DomainMapper:
         if "sitemap" in sources:
             tasks["sitemap"] = self._scan_sitemaps(host, sitemap_urls, config)
 
-        if "probe" in sources or "robots" in sources:
-            # If host has soft-404 fingerprint, add robots paths to probe (which does soft-404 checking)
-            # rather than treating them as known-good
+        probe_paths: List[str] = []
+        if "probe" in sources:
             probe_paths = list(DEFAULT_PROBE_PATHS)
             if config.probe_paths:
                 probe_paths.extend(config.probe_paths)
-            if "robots" in sources and disallow_paths:
-                probe_paths.extend(disallow_paths)
-            # Deduplicate
             probe_paths = list(dict.fromkeys(probe_paths))
+
+        robots_paths: List[str] = []
+        if "robots" in sources and disallow_paths:
+            robots_paths = list(dict.fromkeys(disallow_paths))
+
+        if probe_paths and robots_paths:
+            # Probe the deduplicated union once (with soft-404 checking) while keeping per-source attribution
+            combined_paths = list(dict.fromkeys([*probe_paths, *robots_paths]))
+            tasks["probe+robots"] = self._probe_path_map(
+                host, combined_paths, soft_404_fp, config
+            )
+        elif probe_paths:
             tasks["probe"] = self._probe_paths(host, probe_paths, soft_404_fp, config)
+        elif robots_paths:
+            tasks["robots"] = self._probe_paths(host, robots_paths, soft_404_fp, config)
 
         if "feed" in sources:
             tasks["feed"] = self._discover_feeds(host, config)
@@ -591,6 +601,19 @@ class DomainMapper:
                                   "Skipping {count} sitemap URLs from {host} (all samples are soft-404)",
                                   params={"count": len(result), "host": host})
                         continue
+
+                if name == "probe+robots":
+                    for src_name, src_paths in (("probe", probe_paths), ("robots", robots_paths)):
+                        for path in src_paths:
+                            if path in result:
+                                results.append({
+                                    "url": result[path],
+                                    "host": host,
+                                    "source": src_name,
+                                    "status": "valid",
+                                    "head_data": {},
+                                })
+                    continue
 
                 for url in result:
                     results.append({
@@ -753,6 +776,32 @@ class DomainMapper:
 
     # ──────────────────────── Path Probing
 
+    async def _probe_path_map(
+        self,
+        host: str,
+        paths: List[str],
+        soft_404_fp: Optional[Soft404Fingerprint],
+        config: "DomainMapperConfig",
+    ) -> Dict[str, str]:
+        """Probe paths on a host, filtering soft-404s and mapping each valid path to its URL."""
+
+        async def probe_one(path: str) -> Tuple[str, Optional[str]]:
+            url = f"https://{host}{path}"
+            try:
+                if self._rate_sem:
+                    async with self._rate_sem:
+                        return path, await self._do_probe(url, soft_404_fp, config)
+                return path, await self._do_probe(url, soft_404_fp, config)
+            except Exception:
+                return path, None
+
+        pairs = await asyncio.gather(*[probe_one(p) for p in paths])
+        valid_urls = {path: url for path, url in pairs if url}
+
+        self._log("info", "Probed {total} paths on {host}: {valid} valid",
+                  params={"total": len(paths), "host": host, "valid": len(valid_urls)})
+        return valid_urls
+
     async def _probe_paths(
         self,
         host: str,
@@ -761,27 +810,8 @@ class DomainMapper:
         config: "DomainMapperConfig",
     ) -> List[str]:
         """Probe common paths on a host, filtering soft-404s."""
-        valid_urls: List[str] = []
-
-        async def probe_one(path: str) -> Optional[str]:
-            url = f"https://{host}{path}"
-            try:
-                if self._rate_sem:
-                    async with self._rate_sem:
-                        return await self._do_probe(url, soft_404_fp, config)
-                else:
-                    return await self._do_probe(url, soft_404_fp, config)
-            except Exception:
-                return None
-
-        results = await asyncio.gather(*[probe_one(p) for p in paths])
-        for r in results:
-            if r:
-                valid_urls.append(r)
-
-        self._log("info", "Probed {total} paths on {host}: {valid} valid",
-                  params={"total": len(paths), "host": host, "valid": len(valid_urls)})
-        return valid_urls
+        valid_urls = await self._probe_path_map(host, paths, soft_404_fp, config)
+        return list(valid_urls.values())
 
     async def _do_probe(
         self, url: str, soft_404_fp: Optional[Soft404Fingerprint], config: "DomainMapperConfig"

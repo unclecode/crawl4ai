@@ -404,3 +404,200 @@ class TestHomepageLinkExtraction:
         # Should include link tags
         assert any("/es/" in u for u in urls)
         assert any("/features" in u for u in urls)
+
+
+# ════════════════════════════════════════════════════════════════════════
+#  Robots vs Probe Source Isolation
+# ════════════════════════════════════════════════════════════════════════
+
+class TestRobotsSourceIsolation:
+
+    @pytest.mark.asyncio
+    async def test_robots_only_does_not_probe_default_paths_and_uses_robots_source(self, tmp_path):
+        import httpx
+        from crawl4ai.async_configs import DomainMapperConfig
+
+        robots_txt = (
+            "User-agent: *\n"
+            "Disallow: /internal-portal\n"
+            "Allow: /public-guide\n"
+        )
+        requests = []
+
+        def respond(request: httpx.Request) -> httpx.Response:
+            requests.append((request.method, request.url.path))
+            if request.url.path == "/robots.txt":
+                return httpx.Response(200, text=robots_txt)
+            if request.url.path in {"/", "/internal-portal", "/public-guide", "/login", "/custom-probe"}:
+                return httpx.Response(200, text="<html><title>OK</title></html>")
+            return httpx.Response(404)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            async with DomainMapper(client=client, base_directory=tmp_path) as mapper:
+                results = await mapper.scan(
+                    "example.test",
+                    DomainMapperConfig(
+                        source="robots",
+                        probe_paths=["/custom-probe"],
+                        include_subdomains=False,
+                        soft_404_detection=False,
+                        extract_head=False,
+                        verbose=False,
+                    ),
+                )
+
+        probed_paths = [path for method, path in requests if method == "HEAD" and path != "/"]
+        assert set(probed_paths) == {"/internal-portal", "/public-guide"}
+        assert "/login" not in probed_paths
+        assert "/custom-probe" not in probed_paths
+        assert {r["url"]: r["source"] for r in results} == {
+            "https://example.test/internal-portal": "robots",
+            "https://example.test/public-guide": "robots",
+        }
+
+    @pytest.mark.asyncio
+    async def test_robots_only_with_missing_robots_txt_sends_no_probes(self, tmp_path):
+        import httpx
+        from crawl4ai.async_configs import DomainMapperConfig
+
+        requests = []
+
+        def respond(request: httpx.Request) -> httpx.Response:
+            requests.append((request.method, request.url.path))
+            if request.url.path == "/":
+                return httpx.Response(200)
+            return httpx.Response(404)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            async with DomainMapper(client=client, base_directory=tmp_path) as mapper:
+                results = await mapper.scan(
+                    "example.test",
+                    DomainMapperConfig(
+                        source="robots",
+                        include_subdomains=False,
+                        soft_404_detection=False,
+                        extract_head=False,
+                        verbose=False,
+                    ),
+                )
+
+        assert results == []
+        assert requests == [
+            ("HEAD", "/"),
+            ("GET", "/robots.txt"),
+            ("GET", "/robots.txt"),
+        ]
+
+    @pytest.mark.asyncio
+    async def test_robots_only_still_applies_soft_404_detection(self, tmp_path):
+        import httpx
+        from crawl4ai.async_configs import DomainMapperConfig
+
+        spa_shell = "<html><title>Not Found Shell</title><body>SPA fallback</body></html>"
+        real_page = "<html><title>Real Portal</title><body>Dashboard</body></html>"
+        robots_txt = (
+            "User-agent: *\n"
+            "Disallow: /ghost-page\n"
+            "Disallow: /real-portal\n"
+        )
+
+        def respond(request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/robots.txt":
+                return httpx.Response(200, text=robots_txt)
+            if request.url.path == "/real-portal":
+                return httpx.Response(200, text=real_page)
+            return httpx.Response(200, text=spa_shell)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            async with DomainMapper(client=client, base_directory=tmp_path) as mapper:
+                results = await mapper.scan(
+                    "example.test",
+                    DomainMapperConfig(
+                        source="robots",
+                        include_subdomains=False,
+                        soft_404_detection=True,
+                        extract_head=False,
+                        verbose=False,
+                    ),
+                )
+
+        assert {r["url"]: r["source"] for r in results} == {
+            "https://example.test/real-portal": "robots",
+        }
+
+    @pytest.mark.asyncio
+    async def test_probe_and_robots_attributes_sources_without_duplicate_requests(self, tmp_path):
+        import httpx
+        from crawl4ai.async_configs import DomainMapperConfig
+
+        robots_txt = (
+            "User-agent: *\n"
+            "Disallow: /login\n"
+            "Disallow: /secret-area\n"
+        )
+        head_requests = []
+
+        def respond(request: httpx.Request) -> httpx.Response:
+            if request.method == "HEAD":
+                head_requests.append(request.url.path)
+            if request.url.path == "/robots.txt":
+                return httpx.Response(200, text=robots_txt)
+            if request.url.path in {"/", "/docs", "/login", "/secret-area"}:
+                return httpx.Response(200)
+            return httpx.Response(404)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            async with DomainMapper(client=client, base_directory=tmp_path) as mapper:
+                results = await mapper.scan(
+                    "example.test",
+                    DomainMapperConfig(
+                        source="probe+robots",
+                        include_subdomains=False,
+                        soft_404_detection=False,
+                        extract_head=False,
+                        verbose=False,
+                    ),
+                )
+
+        # /login appears in both DEFAULT_PROBE_PATHS and robots.txt, but should only be probed once
+        assert head_requests.count("/login") == 1
+        assert {r["url"]: r["source"] for r in results} == {
+            "https://example.test/": "probe",
+            "https://example.test/docs": "probe",
+            "https://example.test/login": "probe+robots",
+            "https://example.test/secret-area": "robots",
+        }
+
+    @pytest.mark.asyncio
+    async def test_probe_only_does_not_fetch_robots_and_keeps_probe_source(self, tmp_path):
+        import httpx
+        from crawl4ai.async_configs import DomainMapperConfig
+
+        requests = []
+
+        def respond(request: httpx.Request) -> httpx.Response:
+            requests.append((request.method, request.url.path))
+            if request.url.path in {"/", "/docs", "/custom-only"}:
+                return httpx.Response(200)
+            return httpx.Response(404)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            async with DomainMapper(client=client, base_directory=tmp_path) as mapper:
+                results = await mapper.scan(
+                    "example.test",
+                    DomainMapperConfig(
+                        source="probe",
+                        probe_paths=["/custom-only"],
+                        include_subdomains=False,
+                        soft_404_detection=False,
+                        extract_head=False,
+                        verbose=False,
+                    ),
+                )
+
+        assert all(path != "/robots.txt" for _, path in requests)
+        assert {r["url"]: r["source"] for r in results} == {
+            "https://example.test/": "probe",
+            "https://example.test/docs": "probe",
+            "https://example.test/custom-only": "probe",
+        }
