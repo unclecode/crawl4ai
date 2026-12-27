@@ -30,6 +30,7 @@ from .async_crawler_strategy import (
     AsyncCrawlerStrategy,
     AsyncPlaywrightCrawlerStrategy,
     AsyncCrawlResponse,
+    HTTPStatusError,
 )
 from .cache_context import CacheMode, CacheContext
 from .markdown_generation_strategy import (
@@ -770,7 +771,13 @@ class AsyncWebCrawler:
 
                 return CrawlResultContainer(
                     CrawlResult(
-                        url=url, html="", success=False, error_message=error_message
+                        url=url,
+                        html="",
+                        success=False,
+                        status_code=(
+                            e.status_code if isinstance(e, HTTPStatusError) else None
+                        ),
+                        error_message=error_message,
                     )
                 )
 

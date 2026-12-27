@@ -195,7 +195,7 @@ async def test_redirect_to_404_is_still_cached_design_choice():
 @pytest.mark.asyncio
 async def test_http_strategy_redirect_to_5xx_is_not_cached():
     """AsyncHTTPCrawlerStrategy: aiohttp follows the redirect and any final non-2xx status raises
-    HTTPStatusError, so the crawl fails (success=False, status_code=None) and nothing is cached.
+    HTTPStatusError, so the crawl fails (success=False) and nothing is cached.
     """
     runner, hits, base = await _serve(500)
     try:
