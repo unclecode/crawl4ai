@@ -1085,20 +1085,11 @@ class JsonElementExtractionStrategy(ExtractionStrategy):
             parsed_html, self.schema["baseSelector"]
         )
 
+        # Computed fields may depend on both base attributes and earlier child fields.
+        fields = [*self.schema.get("baseFields", []), *self.schema["fields"]]
         results = []
         for element in base_elements:
-            # Extract base element attributes
-            item = {}
-            if "baseFields" in self.schema:
-                for field in self.schema["baseFields"]:
-                    value = self._extract_single_field(element, field)
-                    if value is not None:
-                        item[field["name"]] = value
-
-            # Extract child fields
-            field_data = self._extract_item(element, self.schema["fields"])
-            item.update(field_data)
-
+            item = self._extract_item(element, fields)
             if item:
                 results.append(item)
 
