@@ -89,6 +89,10 @@ The strategy pattern allows you to choose different table extraction algorithms 
 
 ### DefaultTableExtraction
 
+In structured table results, a body cell with `rowspan="0"` repeats its value
+through the last row of its group (`tbody` or `tfoot`). A positive row span
+also stops at the group boundary, even if it requests more rows.
+
 The default strategy uses a sophisticated scoring system to identify data tables:
 
 ```python
