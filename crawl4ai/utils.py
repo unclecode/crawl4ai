@@ -3192,16 +3192,18 @@ class HeadPeekr:
             # Extract name/property and content
             name_match = re.search(r'name=["\'](.*?)["\']', tag)
             property_match = re.search(r'property=["\'](.*?)["\']', tag)
-            content_match = re.search(r'content=["\'](.*?)["\']', tag)
+            # Close on the quote that opened the value, so an apostrophe inside
+            # content="Don't ..." does not end it.
+            content_match = re.search(r'content=(["\'])(.*?)\1', tag)
             
             if content_match and (name_match or property_match):
                 key = name_match.group(1) if name_match else property_match.group(1)
-                meta_tags[key] = content_match.group(1)
+                meta_tags[key] = content_match.group(2)
                 
         return meta_tags
 
     def get_title(head_content: str):
-        title_match = re.search(r'<title>(.*?)</title>', head_content, re.IGNORECASE | re.DOTALL)
+        title_match = re.search(r'<title\b[^>]*>(.*?)</title>', head_content, re.IGNORECASE | re.DOTALL)
         return title_match.group(1) if title_match else None
 
 def preprocess_html_for_schema(html_content, text_threshold=100, attr_value_threshold=200, max_size=100000):
