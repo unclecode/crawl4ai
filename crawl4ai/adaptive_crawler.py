@@ -444,12 +444,14 @@ class StatisticalStrategy(CrawlStrategy):
             return 0.0
             
         # Combine available text from link
+        head_meta = link.head_data.get('meta') if isinstance(link.head_data, dict) else None
+        head_meta = head_meta if isinstance(head_meta, dict) else {}
         link_text = ' '.join(filter(None, [
             link.text or '',
             link.title or '',
-            link.head_data.get('meta', {}).get('title', '') if link.head_data else '',
-            link.head_data.get('meta', {}).get('description', '') if link.head_data else '',
-            link.head_data.get('meta', {}).get('keywords', '') if link.head_data else ''
+            head_meta.get('title', ''),
+            head_meta.get('description', ''),
+            head_meta.get('keywords', '')
         ])).lower()
         
         if not link_text:
@@ -889,11 +891,13 @@ class EmbeddingStrategy(CrawlStrategy):
         
         for link in candidate_links:
             # Extract text from link
+            head_meta = link.head_data.get('meta') if isinstance(link.head_data, dict) else None
+            head_meta = head_meta if isinstance(head_meta, dict) else {}
             link_text = ' '.join(filter(None, [
                 link.text or '',
                 link.title or '',
-                link.meta.get('description', '') if hasattr(link, 'meta') and link.meta else '',
-                link.head_data.get('meta', {}).get('description', '') if link.head_data else ''
+                link.meta.get('description', '') if hasattr(link, 'meta') and isinstance(link.meta, dict) else '',
+                head_meta.get('description', '')
             ]))
             
             if not link_text.strip():
