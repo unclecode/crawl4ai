@@ -319,12 +319,11 @@ ecommerce_schema = {
 async def extract_ecommerce_data():
     strategy = JsonCssExtractionStrategy(ecommerce_schema, verbose=True)
     
-    config = CrawlerRunConfig()
+    config = CrawlerRunConfig(extraction_strategy=strategy)
     
     async with AsyncWebCrawler(verbose=True) as crawler:
         result = await crawler.arun(
             url="https://raw.githubusercontent.com/unclecode/crawl4ai/main/docs/examples/sample_ecommerce.html",
-            extraction_strategy=strategy,
             config=config
         )
 

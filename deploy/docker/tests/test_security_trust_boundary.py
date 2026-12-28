@@ -166,6 +166,32 @@ class TestUntrustedClampAndDrop:
         assert b.viewport_width == 4000
         assert b.headless is True
 
+    @pytest.mark.parametrize("body", [
+        {"viewport": {"width": 100000, "height": 100000}},
+        {"viewport": {"type": "dict", "value": {"width": 100000, "height": 100000}}},
+        {"viewport_width": 1e6, "viewport_height": 1e6},
+        {"viewport_width": 99999, "viewport": {"width": 100000, "height": 100000}},
+    ])
+    def test_viewport_clamped_in_every_form(self, body):
+        # The viewport dict overrides the scalars in BrowserConfig.__init__,
+        # and the cap used to check int only.
+        b = BrowserConfig.load(body, provenance=U)
+        assert (b.viewport_width, b.viewport_height) == (4000, 4000)
+
+    def test_viewport_dict_keeps_small_size(self):
+        b = BrowserConfig.load({"viewport": {"width": 800, "height": 600}}, provenance=U)
+        assert (b.viewport_width, b.viewport_height) == (800, 600)
+
+    @pytest.mark.parametrize("value, expected", [(50, 4), (1e9, 4), (0, 0.1), (-3, 0.1), (2, 2)])
+    def test_device_scale_factor_clamped(self, value, expected):
+        b = BrowserConfig.load({"device_scale_factor": value}, provenance=U)
+        assert b.device_scale_factor == expected
+
+    @pytest.mark.parametrize("field", ["viewport_width", "viewport_height", "device_scale_factor"])
+    def test_non_numeric_size_dropped(self, field):
+        b = BrowserConfig.load({field: "99999"}, provenance=U)
+        assert getattr(b, field) == getattr(BrowserConfig(), field)
+
     def test_safe_scalar_kept(self):
         c = CrawlerRunConfig.load(
             {"word_count_threshold": 7, "screenshot": True, "wait_until": "load"},

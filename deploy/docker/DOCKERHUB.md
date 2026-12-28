@@ -30,7 +30,7 @@ curl -s http://localhost:11235/md \
 
 The dashboard is at `http://localhost:11235/dashboard`, the playground at `http://localhost:11235/playground`.
 
-Images are multi-arch (`amd64`, `arm64`). Tags: `latest`, or a version such as `0.9.6`.
+Images are multi-arch (`amd64`, `arm64`). Tags: `latest`, or a version such as `0.9.7`.
 
 ---
 

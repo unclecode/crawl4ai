@@ -1,11 +1,13 @@
 import os
 import time
+import uuid
 from pathlib import Path
 import aiosqlite
 import asyncio
 from typing import Optional, Dict
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 import json
+import hashlib
 from .models import CrawlResult, MarkdownGenerationResult, StringCompatibleMarkdown
 import aiofiles
 from .async_logger import AsyncLogger
@@ -19,6 +21,20 @@ base_directory = DB_PATH = os.path.join(
 )
 os.makedirs(DB_PATH, exist_ok=True)
 DB_PATH = os.path.join(base_directory, "crawl4ai.db")
+
+
+def _cache_key(url: str) -> str:
+    """Cache row key: the URL, scoped to the caller's partition when one is set.
+
+    The Docker server sets the partition to the caller's JWT sub, so one caller's
+    signed-in page is never read or overwritten by another caller.
+    """
+    from .browser_manager import browser_context_partition  # top-level import is circular
+
+    partition = browser_context_partition.get()
+    if partition is None:
+        return url
+    return f"{hashlib.sha256(partition.encode()).hexdigest()}|{url}"
 
 
 class AsyncDatabaseManager:
@@ -131,6 +147,9 @@ class AsyncDatabaseManager:
                 if task_id not in self.connection_pool:
                     try:
                         conn = await aiosqlite.connect(self.db_path, timeout=30.0)
+                        # Own the connection before setup awaits so errors and
+                        # cancellation still reach the existing cleanup path.
+                        self.connection_pool[task_id] = conn
                         await conn.execute("PRAGMA journal_mode = WAL")
                         await conn.execute("PRAGMA busy_timeout = 5000")
 
@@ -160,7 +179,6 @@ class AsyncDatabaseManager:
                                     f"Database missing columns: {missing_columns}"
                                 )
 
-                        self.connection_pool[task_id] = conn
                     except Exception as e:
                         import sys
 
@@ -301,7 +319,7 @@ class AsyncDatabaseManager:
 
         async def _get(db):
             async with db.execute(
-                "SELECT * FROM crawled_data WHERE url = ?", (url,)
+                "SELECT * FROM crawled_data WHERE url = ?", (_cache_key(url),)
             ) as cursor:
                 row = await cursor.fetchone()
                 if not row:
@@ -311,6 +329,7 @@ class AsyncDatabaseManager:
                 columns = [description[0] for description in cursor.description]
                 # Create dict from row data
                 row_dict = dict(zip(columns, row))
+                row_dict["url"] = url
 
                 # Load content from files using stored hashes
                 content_fields = {
@@ -400,7 +419,7 @@ class AsyncDatabaseManager:
             async with db.execute(
                 """SELECT url, etag, last_modified, head_fingerprint, cached_at, response_headers
                    FROM crawled_data WHERE url = ?""",
-                (url,)
+                (_cache_key(url),)
             ) as cursor:
                 row = await cursor.fetchone()
                 if not row:
@@ -408,6 +427,7 @@ class AsyncDatabaseManager:
 
                 columns = [description[0] for description in cursor.description]
                 row_dict = dict(zip(columns, row))
+                row_dict["url"] = url
 
                 # Parse response_headers JSON
                 try:
@@ -459,7 +479,7 @@ class AsyncDatabaseManager:
             if not updates:
                 return
 
-            values.append(url)
+            values.append(_cache_key(url))
             await db.execute(
                 f"UPDATE crawled_data SET {', '.join(updates)} WHERE url = ?",
                 tuple(values)
@@ -555,7 +575,7 @@ class AsyncDatabaseManager:
                     cached_at = excluded.cached_at
             """,
                 (
-                    result.url,
+                    _cache_key(result.url),
                     content_hashes["html"],
                     content_hashes["cleaned_html"],
                     content_hashes["markdown"],
@@ -645,8 +665,20 @@ class AsyncDatabaseManager:
 
         # Only write if file doesn't exist
         if not os.path.exists(file_path):
-            async with aiofiles.open(file_path, "w", encoding="utf-8") as f:
-                await f.write(content)
+            # Publish only complete files: concurrent writers may reuse this
+            # content before the first writer finishes or after it is cancelled.
+            # A unique name with a plain open (not mkstemp) keeps the usual
+            # file permissions instead of 0600.
+            temporary_path = os.path.join(
+                os.path.dirname(file_path), f".content-{uuid.uuid4().hex}"
+            )
+            try:
+                async with aiofiles.open(temporary_path, "x", encoding="utf-8") as f:
+                    await f.write(content)
+                os.replace(temporary_path, file_path)
+            finally:
+                with suppress(FileNotFoundError):
+                    os.unlink(temporary_path)
 
         return content_hash
 

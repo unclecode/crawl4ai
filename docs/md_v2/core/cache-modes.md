@@ -20,6 +20,11 @@ The new system uses a single `CacheMode` enum:
 - `CacheMode.WRITE_ONLY`: Only write to cache
 - `CacheMode.BYPASS`: Skip cache for this operation
 
+Only successful crawls are written to the cache. A page whose final HTTP status is 5xx (a server error,
+also when it is reached through a redirect) is not written, so the next crawl asks the site again.
+A 404 or 410 page from the default browser crawler is still cached. To replace a row written before this rule,
+crawl that URL once with `CacheMode.WRITE_ONLY` after the site works again.
+
 ## Migration Example
 
 ### Old Code (Deprecated)

@@ -170,7 +170,7 @@ OverlappingWindowChunking(
 
 ```python
 from pydantic import BaseModel
-from crawl4ai import LLMExtractionStrategy
+from crawl4ai import CrawlerRunConfig, LLMExtractionStrategy
 from crawl4ai import LLMConfig
 
 # Define schema
@@ -189,7 +189,7 @@ strategy = LLMExtractionStrategy(
 # Use with crawler
 result = await crawler.arun(
     url="https://example.com/article",
-    extraction_strategy=strategy
+    config=CrawlerRunConfig(extraction_strategy=strategy)
 )
 
 # Access extracted data
@@ -248,7 +248,7 @@ async with AsyncWebCrawler() as crawler:
 ### CSS Extraction
 
 ```python
-from crawl4ai import JsonCssExtractionStrategy
+from crawl4ai import CrawlerRunConfig, JsonCssExtractionStrategy
 
 # Define schema
 schema = {
@@ -279,7 +279,7 @@ schema = {
 strategy = JsonCssExtractionStrategy(schema)
 result = await crawler.arun(
     url="https://example.com/products",
-    extraction_strategy=strategy
+    config=CrawlerRunConfig(extraction_strategy=strategy)
 )
 ```
 
@@ -287,7 +287,7 @@ result = await crawler.arun(
 
 ```python
 from crawl4ai.chunking_strategy import OverlappingWindowChunking
-from crawl4ai import LLMConfig
+from crawl4ai import CrawlerRunConfig, LLMConfig
 
 # Create chunking strategy
 chunker = OverlappingWindowChunking(
@@ -303,7 +303,7 @@ strategy = LLMExtractionStrategy(
 
 result = await crawler.arun(
     url="https://example.com/long-article",
-    extraction_strategy=strategy
+    config=CrawlerRunConfig(extraction_strategy=strategy)
 )
 ```
 
@@ -363,7 +363,7 @@ result = await crawler.arun(
    try:
        result = await crawler.arun(
            url="https://example.com",
-           extraction_strategy=strategy
+           config=CrawlerRunConfig(extraction_strategy=strategy)
        )
        if result.success:
            content = json.loads(result.extracted_content)

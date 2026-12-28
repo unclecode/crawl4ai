@@ -1,19 +1,46 @@
+import json
 import random
-from typing import Optional, Literal, List, Dict, Tuple
 import re
-
 from abc import ABC, abstractmethod
+from importlib.resources import files
+from typing import Dict, List, Literal, Optional, Tuple, Union
+
 from fake_useragent import UserAgent
 import requests
 from lxml import html
-import json
-from typing import Union
 
-# Matches the Chromium bundled with current Playwright; bump it with Playwright.
-DEFAULT_USER_AGENT = (
-    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
-)
+_DEFAULT_CHROMIUM_VERSION_FALLBACK = "158.0.0.0"
+
+
+def _load_default_user_agent() -> str:
+    chromium_version = _DEFAULT_CHROMIUM_VERSION_FALLBACK
+    try:
+        browsers_json = (
+            files("playwright")
+            .joinpath("driver", "package", "browsers.json")
+            .read_text(encoding="utf-8")
+        )
+        browsers = json.loads(browsers_json).get("browsers", [])
+        for browser in browsers:
+            if isinstance(browser, dict) and browser.get("name") == "chromium":
+                version = browser.get("browserVersion")
+                if isinstance(version, str):
+                    major = version.partition(".")[0]
+                    if major.isdigit():
+                        chromium_version = f"{major}.0.0.0"
+                break
+    except Exception:
+        # Runs at import time: any failure (no Playwright, odd manifest) must
+        # fall back, never break `import crawl4ai`.
+        pass
+
+    return (
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+        f"(KHTML, like Gecko) Chrome/{chromium_version} Safari/537.36"
+    )
+
+
+DEFAULT_USER_AGENT = _load_default_user_agent()
 
 class UAGen(ABC):
    @abstractmethod
@@ -92,6 +119,29 @@ class ValidUAGenerator(UAGen):
        )
        return self.ua.random
 
+# Token and major version per browser. Chrome's token is also in Edge and Opera
+# UAs, and Safari's in every Chromium UA, so those are excluded.
+_BROWSER_VERSION_RE = {
+    "edge": r"Edg(?:A|iOS)?/(\d+)",
+    "chrome": r"(?:Chrome|CriOS)/(\d+)(?!.*(?:Edg\w*|OPR)/)",
+    "firefox": r"(?:Firefox|FxiOS)/(\d+)",
+    "safari": r"^(?!.*(?:Chrome|CriOS|Chromium|FxiOS|Edg\w*)/).*Version/(\d+)",
+}
+_MOBILE_RE = r"Mobi|Android|iPhone|iPad"
+
+
+def _browser_version(ua: str, browser: str) -> Optional[int]:
+    pattern = _BROWSER_VERSION_RE.get(browser.lower(), rf"{re.escape(browser)}/(\d+)")
+    m = re.search(pattern, ua, re.IGNORECASE)
+    return int(m.group(1)) if m else None
+
+
+def _matches_platform(ua: str, platform: str) -> bool:
+    if platform.lower() in ("desktop", "mobile"):
+        return bool(re.search(_MOBILE_RE, ua)) == (platform.lower() == "mobile")
+    return platform.lower() in ua.lower()
+
+
 class OnlineUAGenerator(UAGen):
    def __init__(self):
        self.agents = []
@@ -128,9 +178,11 @@ class OnlineUAGenerator(UAGen):
        if pct_threshold:
            filtered_agents = [a for a in filtered_agents if a['pct'] >= pct_threshold]
            
-       if browsers:
-           filtered_agents = [a for a in filtered_agents 
-                            if any(b.lower() in a['ua'].lower() for b in browsers)]
+       if browsers or min_version:
+           names = [browsers] if isinstance(browsers, str) else browsers or list(_BROWSER_VERSION_RE)
+           filtered_agents = [a for a in filtered_agents
+                            if any((v := _browser_version(a['ua'], b)) is not None and v >= min_version
+                                   for b in names)]
            
        if os:
            os_list = [os] if isinstance(os, str) else os
@@ -140,7 +192,7 @@ class OnlineUAGenerator(UAGen):
        if platforms:
            platform_list = [platforms] if isinstance(platforms, str) else platforms
            filtered_agents = [a for a in filtered_agents 
-                            if any(p.lower() in a['ua'].lower() for p in platform_list)]
+                            if any(_matches_platform(a['ua'], p) for p in platform_list)]
            
        return filtered_agents[0] if filtered_agents else {'ua': fallback, 'pct': 0}
 
@@ -185,7 +237,6 @@ class UserAgentGenerator():
             },
             "macos": {
                 "intel": "(Macintosh; Intel Mac OS X 10_15_7)",
-                "newer": "(Macintosh; Intel Mac OS X 10.15; rv:109.0)",
             },
             "linux": {
                 "generic": "(X11; Linux x86_64)",
@@ -221,7 +272,6 @@ class UserAgentGenerator():
             "gecko": [  # Added Gecko versions
                 "Gecko/20100101",
                 "Gecko/20100101",  # Firefox usually uses this constant version
-                "Gecko/2010010",
             ],
         }
 
@@ -310,7 +360,7 @@ class UserAgentGenerator():
 
         return browser_stack
 
-    def get_browser_tokens(self, browser_type: str) -> List[str]:
+    def get_browser_tokens(self, browser_type: str, platform: str = "") -> List[str]:
         """
         Get the tokens a real browser of this type sends after the platform.
 
@@ -319,18 +369,30 @@ class UserAgentGenerator():
 
         Args:
             browser_type: 'chrome', 'edge', 'safari', or 'firefox'
+            platform: The platform string, so mobile browsers get their own tokens
 
         Returns:
             List[str]: The engine and version tokens, in order.
         """
+        ios = "like Mac OS X" in platform
+        safari_tail = ["Mobile", "Safari/537.36"] if "Android" in platform else ["Safari/537.36"]
         chromium = [self.rendering_engines["chrome_webkit"], "(KHTML, like Gecko)"]
+        ios_webkit = [self.rendering_engines["safari_webkit"], "(KHTML, like Gecko)"]
         if browser_type == "chrome":
-            return chromium + [random.choice(self.chrome_versions), "Safari/537.36"]
+            chrome = random.choice(self.chrome_versions)
+            if ios:
+                # Chrome on iOS is WebKit-based and sends CriOS
+                return ios_webkit + [chrome.replace("Chrome/", "CriOS/"), "Mobile/15E148", "Safari/604.1"]
+            return chromium + [chrome, *safari_tail]
         if browser_type == "edge":
             # Edge reports the Chromium it is built on, with the same major version
             edge = random.choice(self.edge_versions)
+            if ios:
+                return ios_webkit + [edge.replace("Edg/", "EdgiOS/"), "Mobile/15E148", "Safari/605.1.15"]
             major = edge.split("/")[1].split(".")[0]
-            return chromium + [f"Chrome/{major}.0.0.0", "Safari/537.36", edge]
+            if "Android" in platform:
+                edge = edge.replace("Edg/", "EdgA/")
+            return chromium + [f"Chrome/{major}.0.0.0", *safari_tail, edge]
         if browser_type == "safari":
             return [
                 self.rendering_engines["safari_webkit"],
@@ -358,38 +420,36 @@ class UserAgentGenerator():
             os_type: 'windows', 'macos', 'linux', 'android', 'ios'
             device_brand: Specific device brand
             browser_type: 'chrome', 'edge', 'safari', or 'firefox'
-            num_browsers: Number of browser specifications (1-3), used only
-                when browser_type is not given
+            num_browsers: Ignored. Kept so old calls still work (#2735)
         """
         # Get platform string
         platform = self.get_random_platform(device_type, os_type, device_brand)
 
-        if browser_type:
-            return " ".join(["Mozilla/5.0", platform, *self.get_browser_tokens(browser_type)])
+        if not browser_type:
+            # Pick one real browser; Safari only runs on Apple platforms
+            choices = ["chrome", "edge", "firefox"]
+            if "Macintosh" in platform or "like Mac OS X" in platform:
+                choices.append("safari")
+            browser_type = random.choice(choices)
 
-        # Start with Mozilla
-        components = ["Mozilla/5.0", platform]
+        if browser_type == "firefox":
+            return self._firefox_ua(platform)
+        return " ".join(["Mozilla/5.0", platform, *self.get_browser_tokens(browser_type, platform)])
 
-        # Add browser stack
-        browser_stack = self.get_browser_stack(num_browsers)
-
-        # Add appropriate legacy token based on browser stack
-        if "Firefox" in str(browser_stack) or browser_type == "firefox":
-            components.append(random.choice(self.rendering_engines["gecko"]))
-        elif "Chrome" in str(browser_stack) or "Safari" in str(browser_stack) or browser_type == "chrome":
-            components.append(self.rendering_engines["chrome_webkit"])
-            components.append("(KHTML, like Gecko)")
-        elif "Edge" in str(browser_stack) or browser_type == "edge":
-            components.append(self.rendering_engines["safari_webkit"])
-            components.append("(KHTML, like Gecko)")
-        elif "Safari" in str(browser_stack) or browser_type == "safari":
-            components.append(self.rendering_engines["chrome_webkit"])
-            components.append("(KHTML, like Gecko)")
-
-        # Add browser versions
-        components.extend(browser_stack)
-
-        return " ".join(components)
+    def _firefox_ua(self, platform: str) -> str:
+        """Firefox puts rv:<major>.0 in the platform and sends a major-only version."""
+        major = random.choice(self.firefox_versions).split("/")[1].split(".")[0]
+        if "like Mac OS X" in platform:
+            # Firefox on iOS is WebKit-based and has its own token
+            return (f"Mozilla/5.0 {platform} AppleWebKit/605.1.15 (KHTML, like Gecko) "
+                    f"FxiOS/{major}.0 Mobile/15E148 Safari/605.1.15")
+        android = re.search(r"Android (\d+)", platform)
+        if android:
+            # Firefox for Android sends no device model and a versioned Gecko token
+            return (f"Mozilla/5.0 (Android {android.group(1)}; Mobile; rv:{major}.0) "
+                    f"Gecko/{major}.0 Firefox/{major}.0")
+        platform = platform.replace("Mac OS X 10_15_7", "Mac OS X 10.15")
+        return f"Mozilla/5.0 {platform[:-1]}; rv:{major}.0) Gecko/20100101 Firefox/{major}.0"
 
     def generate_with_client_hints(self, **kwargs) -> Tuple[str, str]:
         """Generate both user agent and matching client hints"""
@@ -399,32 +459,36 @@ class UserAgentGenerator():
 
     def get_random_platform(self, device_type, os_type, device_brand):
         """Helper method to get random platform based on constraints"""
-        platforms = (
-            self.desktop_platforms
-            if device_type == "desktop"
-            else self.mobile_platforms
-            if device_type == "mobile"
-            else {**self.desktop_platforms, **self.mobile_platforms}
-        )
+        if device_type == "desktop":
+            platforms = self.desktop_platforms
+        elif device_type == "mobile":
+            platforms = self.mobile_platforms
+        elif device_type is None:
+            platforms = {**self.desktop_platforms, **self.mobile_platforms}
+        else:
+            raise ValueError(f"Unsupported device_type: {device_type!r}")
 
         if os_type:
-            for platform_group in [self.desktop_platforms, self.mobile_platforms]:
-                if os_type in platform_group:
-                    platforms = {os_type: platform_group[os_type]}
-                    break
+            if os_type not in platforms:
+                raise ValueError(f"Unsupported os_type {os_type!r} for device_type {device_type!r}")
+            platforms = {os_type: platforms[os_type]}
+
+        if device_brand:
+            matches = [brands[device_brand] for brands in platforms.values() if device_brand in brands]
+            if not matches:
+                raise ValueError(f"Unsupported device_brand {device_brand!r} for the given device_type/os_type")
+            return random.choice(matches)
 
         os_key = random.choice(list(platforms.keys()))
-        if device_brand and device_brand in platforms[os_key]:
-            return platforms[os_key][device_brand]
         return random.choice(list(platforms[os_key].values()))
 
     def parse_user_agent(self, user_agent: str) -> Dict[str, str]:
         """Parse a user agent string to extract browser and version information"""
         browsers = {
-            "chrome": r"Chrome/(\d+)",
-            "edge": r"Edg/(\d+)",
+            "chrome": r"(?:Chrome|CriOS)/(\d+)",
+            "edge": r"(?:Edg|EdgA|EdgiOS)/(\d+)",
             "safari": r"Version/(\d+)",
-            "firefox": r"Firefox/(\d+)",
+            "firefox": r"(?:Firefox|FxiOS)/(\d+)",
         }
 
         result = {}
@@ -438,6 +502,9 @@ class UserAgentGenerator():
     def generate_client_hints(self, user_agent: str) -> str:
         """Generate Sec-CH-UA header value based on user agent string"""
         browsers = self.parse_user_agent(user_agent)
+        if "like Mac OS X" in user_agent and "safari" not in browsers:
+            # Chrome, Edge and Firefox on iOS are WebKit and send no Sec-CH-UA
+            return ""
 
         # Client hints components
         hints = []
@@ -475,4 +542,3 @@ if __name__ == "__main__":
     generator = OnlineUAGenerator()
     ua = generator.generate()
     print(ua)
-

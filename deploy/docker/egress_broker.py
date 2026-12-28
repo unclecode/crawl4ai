@@ -28,6 +28,7 @@ import ipaddress
 import logging
 import os
 import socket
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import List, Optional
 from urllib.parse import urlparse
@@ -36,6 +37,21 @@ logger = logging.getLogger("crawl4ai.security")
 
 # Operator escape hatch for trusted internal deployments (off by default).
 ALLOW_INTERNAL = os.environ.get("CRAWL4AI_ALLOW_INTERNAL_URLS", "false").lower() == "true"
+
+# getaddrinfo blocks, so async callers (the pinning proxy, the crawl handlers'
+# seed check) run their lookups in this pool, never on the event loop (#2423).
+# It is a pool of its own, not the loop's default executor: that one also runs
+# scraping, LLM extraction and PDF work, and slow DNS must not starve it or wait
+# behind it. Bounded: at most DNS_POOL_SIZE lookups run at once (a hung
+# authoritative server holds at most that many threads), the rest queue.
+# Threads start on first use, so a pre-fork import starts none. The pool is not
+# shut down with the app lifespan (it is module-level and outlives an app
+# restart in the same process); at interpreter exit Python waits for lookups
+# still running or queued, each bounded by the resolver timeout.
+DNS_POOL_SIZE = 16
+DNS_POOL = ThreadPoolExecutor(
+    max_workers=DNS_POOL_SIZE, thread_name_prefix="egress-dns"
+)
 
 _NAT64 = ipaddress.ip_network("64:ff9b::/96")
 _V4COMPAT = ipaddress.ip_network("::/96")
