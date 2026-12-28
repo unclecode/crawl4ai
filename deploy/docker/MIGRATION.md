@@ -236,5 +236,6 @@ messages are unchanged.
   [ALL]`, `no-new-privileges`, and `shm_size` instead of a host `/dev/shm` bind.
   Mirror these in a custom compose file.
 - The `/dashboard` and `/playground` UIs get baseline headers
-  (`nosniff`, `X-Frame-Options: DENY`) and are auth-gated; a stricter CSP for
-  the UIs is planned in a follow-up.
+  (`nosniff`, `X-Frame-Options: DENY`). Their static shells load pre-auth
+  (HTML/CSS/JS only, no data); the data routes behind them stay auth-gated. A
+  stricter CSP for the UIs is planned in a follow-up.
