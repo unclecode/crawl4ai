@@ -75,7 +75,8 @@ def _get_size(path: Path) -> int:
 def _format_size(n: int) -> str:
     """Format bytes as human-readable string."""
     for u in ("B", "KB", "MB", "GB"):
-        if n < 1024:
+        # Compare the rounded value, so 1023.96 KB reads "1.0 MB", not "1024.0 KB"
+        if round(n, 1) < 1024:
             return f"{n:.1f} {u}"
         n /= 1024
     return f"{n:.1f} TB"
