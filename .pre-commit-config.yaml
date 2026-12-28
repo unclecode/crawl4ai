@@ -1,0 +1,5 @@
+repos:
+  - repo: https://github.com/corridor/gglint-pre-commit
+    rev: v0.8.0
+    hooks:
+      - id: gglint-secrets
