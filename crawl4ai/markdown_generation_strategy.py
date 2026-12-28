@@ -2,10 +2,10 @@ from abc import ABC, abstractmethod
 from typing import Optional, Dict, Any, Tuple
 from .models import MarkdownGenerationResult
 from .html2text import CustomHTML2Text
+from .html2text.utils import resolve_url
 # from .types import RelevantContentFilter
 from .content_filter_strategy import RelevantContentFilter
 import re
-from urllib.parse import urljoin
 
 # Pre-compile the regex pattern
 LINK_PATTERN = re.compile(r'!?\[((?:[^\[\]]|\[(?:[^\[\]]|\[[^\]]*\])*\])*)\]\(((?:[^()\s]|\([^()]*\))*)(?:\s+"([^"]*)")?\)')
@@ -20,7 +20,7 @@ def fast_urljoin(base: str, url: str) -> str:
         if base.endswith("/"):
             return base[:-1] + url
         return base + url
-    return urljoin(base, url)
+    return resolve_url(base, url)
 
 
 class MarkdownGenerationStrategy(ABC):
@@ -206,10 +206,11 @@ class DefaultMarkdownGenerator(MarkdownGenerationStrategy):
                 input_html = str(input_html)
 
             # Generate raw markdown
+            generation_error = None
             try:
                 raw_markdown = h.handle(input_html)
             except Exception as e:
-                raw_markdown = f"Error converting HTML to markdown: {str(e)}"
+                raw_markdown = generation_error = f"Error converting HTML to markdown: {str(e)}"
 
             raw_markdown = raw_markdown.replace("    ```", "```")
 
@@ -225,6 +226,7 @@ class DefaultMarkdownGenerator(MarkdownGenerationStrategy):
                 except Exception as e:
                     markdown_with_citations = raw_markdown
                     references_markdown = f"Error generating citations: {str(e)}"
+                    generation_error = generation_error or references_markdown
 
             # Generate fit markdown if content filter is provided
             fit_markdown: Optional[str] = ""
@@ -239,22 +241,29 @@ class DefaultMarkdownGenerator(MarkdownGenerationStrategy):
                     fit_markdown = h.handle(filtered_html)
                 except Exception as e:
                     fit_markdown = f"Error generating fit markdown: {str(e)}"
+                    generation_error = generation_error or fit_markdown
                     filtered_html = ""
 
-            return MarkdownGenerationResult(
+            result = MarkdownGenerationResult(
                 raw_markdown=raw_markdown or "",
                 markdown_with_citations=markdown_with_citations or "",
                 references_markdown=references_markdown or "",
                 fit_markdown=fit_markdown or "",
                 fit_html=filtered_html or "",
             )
+            result._generation_failed = generation_error is not None
+            result._generation_error = generation_error
+            return result
         except Exception as e:
             # If anything fails, return empty strings with error message
             error_msg = f"Error in markdown generation: {str(e)}"
-            return MarkdownGenerationResult(
+            result = MarkdownGenerationResult(
                 raw_markdown=error_msg,
                 markdown_with_citations=error_msg,
                 references_markdown="",
                 fit_markdown="",
                 fit_html="",
             )
+            result._generation_failed = True
+            result._generation_error = error_msg
+            return result

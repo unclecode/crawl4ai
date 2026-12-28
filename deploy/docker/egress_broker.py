@@ -25,14 +25,33 @@ leaks a resolved internal IP, hostname, or traceback (the old DNS oracle).
 from __future__ import annotations
 
 import ipaddress
+import logging
 import os
 import socket
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import List, Optional
 from urllib.parse import urlparse
 
+logger = logging.getLogger("crawl4ai.security")
+
 # Operator escape hatch for trusted internal deployments (off by default).
 ALLOW_INTERNAL = os.environ.get("CRAWL4AI_ALLOW_INTERNAL_URLS", "false").lower() == "true"
+
+# getaddrinfo blocks, so async callers (the pinning proxy, the crawl handlers'
+# seed check) run their lookups in this pool, never on the event loop (#2423).
+# It is a pool of its own, not the loop's default executor: that one also runs
+# scraping, LLM extraction and PDF work, and slow DNS must not starve it or wait
+# behind it. Bounded: at most DNS_POOL_SIZE lookups run at once (a hung
+# authoritative server holds at most that many threads), the rest queue.
+# Threads start on first use, so a pre-fork import starts none. The pool is not
+# shut down with the app lifespan (it is module-level and outlives an app
+# restart in the same process); at interpreter exit Python waits for lookups
+# still running or queued, each bounded by the resolver timeout.
+DNS_POOL_SIZE = 16
+DNS_POOL = ThreadPoolExecutor(
+    max_workers=DNS_POOL_SIZE, thread_name_prefix="egress-dns"
+)
 
 _NAT64 = ipaddress.ip_network("64:ff9b::/96")
 _V4COMPAT = ipaddress.ip_network("::/96")
@@ -200,7 +219,16 @@ def enforce_egress(browser_config) -> None:
             from crawl4ai import ProxyConfig
             browser_config.proxy_config = ProxyConfig(server=_EGRESS_PROXY_URL)
         except Exception:
-            pass
+            # Fail closed: a browser_config that can't be pinned must not be
+            # allowed to crawl unpinned (that reopens DNS rebinding). Every
+            # caller of enforce_egress either runs inside a try/except that
+            # turns this into a clean 4xx/5xx response, or (app startup) is
+            # meant to abort loudly rather than serve traffic unprotected.
+            logger.error(
+                "enforce_egress: failed to set the egress pinning proxy; "
+                "refusing to crawl unpinned", exc_info=True
+            )
+            raise EgressBlocked("egress pinning unavailable")
     args = getattr(browser_config, "extra_args", None)
     if args:
         browser_config.extra_args = [

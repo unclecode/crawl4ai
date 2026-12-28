@@ -19,21 +19,15 @@ We take security vulnerabilities seriously. If you discover a security issue, pl
 
 **DO NOT** open a public GitHub issue for security vulnerabilities.
 
-Instead, please report via one of these methods:
+Instead, report it by email:
 
-1. **GitHub Security Advisories (Preferred)**
-   - Go to [Security Advisories](https://github.com/unclecode/crawl4ai/security/advisories)
-   - Click "New draft security advisory"
-   - Fill in the details
-
-2. **Email**
-   - Send details to: unclecode@crawl4ai.com (CC: nasrin@crawl4ai.com and aravind@crawl4ai.com)
-   - Use subject: `[SECURITY] Brief description`
-   - Include:
-     - Description of the vulnerability
-     - Steps to reproduce
-     - Potential impact
-     - Any suggested fixes
+- Send details to: unclecode@crawl4ai.com (CC: nasrin@crawl4ai.com)
+- Use subject: `[SECURITY] Brief description`
+- Include:
+  - Description of the vulnerability
+  - Steps to reproduce
+  - Potential impact
+  - Any suggested fixes
 
 ### What to Expect
 
@@ -95,6 +89,44 @@ When using Crawl4AI as a Python library:
 ## Known Security Issues
 
 All issues below are fixed in the version named. Advisories with a GHSA id are published under [Security Advisories](https://github.com/unclecode/crawl4ai/security/advisories). Full detail for every release is in [CHANGELOG.md](CHANGELOG.md); reporter credits are in [SECURITY-CREDITS.md](SECURITY-CREDITS.md).
+
+### Fixed in v0.9.7 (2026-12-24)
+
+| ID | Severity | Component | Description | Fix |
+|----|----------|-----------|-------------|-----|
+| GHSA-95qg-3rhx-6rrx | HIGH | Library + Docker API | `process_iframes` runs iframe content as JavaScript in the parent page (CWE-94) | Markup passed as an argument; scripts, embeds and `on*` attributes removed |
+| GHSA-p67f-fww3-4q3g | MEDIUM | Library + Docker API | Unbounded table header `colspan` exhausts memory under the default config (CWE-770) | Header `colspan` capped at 1000, like body cells |
+| GHSA-2w9h-3vjq-xv58 | MEDIUM | Docker API | Uncapped `VirtualScrollConfig` lets 40 requests hold every browser page (CWE-770) | Capped at 1000 scrolls and 60 seconds per wait; loop stops at `page_timeout`; stream deadline added |
+| GHSA-jgf4-4pxj-pp2r | MEDIUM | Docker API | Result cache shared between API callers, leaking signed-in pages and allowing planted results (CWE-488) | Cache entries keyed by caller and URL |
+| GHSA-p4h7-j9m9-73gh | MEDIUM | Library + Docker API | ReDoS via robots.txt wildcard rules when `check_robots_txt` is on (CWE-1333) | Wildcards matched in one pass, without a regex |
+| GHSA-gf93-vhrg-r67r | MEDIUM | Docker API | Viewport cap bypass via the `viewport` dict and float sizes; unbounded `device_scale_factor` (CWE-770) | Every viewport form capped at 4000; scale factor held between 0.1 and 4 |
+
+### Fixed in v0.9.6 (2026-11-20)
+
+| ID | Severity | Component | Description | Fix |
+|----|----------|-----------|-------------|-----|
+| GHSA-qwxw-87g2-26vm | MEDIUM | Library + Docker API | SSRF via URL userinfo in the TLS certificate fetch bypasses the egress check (CWE-918) | Fetch dials the real host, through the egress proxy |
+| GHSA-9xxj-3r64-qw54 | MEDIUM | Docker API | One browser context shared between API clients, leaking cookies and site storage (CWE-488) | Each caller gets its own context; `browser_mode` refused from untrusted bodies |
+| GHSA-8696-2734-9jqw | MEDIUM | Docker API | ReDoS gate bypass via list-form schema field `type` (incomplete fix of GHSA-j843-8p47-rhxp) (CWE-1333) | List-form types with a `regex` step refused from untrusted bodies |
+| GHSA-phmg-6873-j3gj | HIGH | Library + Docker image | Vulnerable Brotli decoder (CVE-2026-111497) allowed by the dependency range and shipped in the Docker image (CWE-787) | Floors raised to `brotli>=1.2.1`, `playwright>=1.64.1`, `patchright>=1.64.2` |
+| GHSA-jfhw-vrxg-wpcw | MEDIUM | Docker API | Memory exhaustion via unchecked `DefaultMarkdownGenerator` options in untrusted bodies (CWE-915) | Untrusted bodies may set only known boolean options and `body_width` (max 10,000) |
+| GHSA-8x85-mx8f-wj4v | MEDIUM | Library | Unbounded sitemap index following in `AsyncUrlSeeder`: cycles, depth, gzip bombs (CWE-674) | Each sitemap followed once; max 5 levels, 10,000 files, 50 MB raw and inflated |
+| GHSA-x4gh-gvcx-p9gp | MEDIUM | Docker API | One caller's declarative hooks kept on the pooled crawler for later callers (CWE-668) | Hooks scoped to the request that sent them |
+| GHSA-3q59-v69g-m9vc | MEDIUM | Docker API | Request-size limit skipped chunked bodies (CWE-770) | Received bytes counted; 413 past `limits.max_body_bytes` |
+| GHSA-363x-fqh9-cvp2 | MEDIUM | Docker API | `fetch_ssl_certificate` blocked the event loop (CWE-400) | Fetch runs in a thread |
+| GHSA-2prc-jrcf-ccrm | LOW | Docker API | Rejected `/crawl` requests stayed in the active-request monitor forever (CWE-401) | Records end on every exit; monitor reads admin-only |
+| GHSA-7628-8pmq-4xhq | MEDIUM | Docker API | Unbounded `screenshot_wait_for` let 40 requests hold every browser page (CWE-770) | Capped at 60 seconds; `/screenshot` uses the untrusted loader |
+
+### Fixed in v0.9.5 (2026-10-14)
+
+| ID | Severity | Component | Description | Fix |
+|----|----------|-----------|-------------|-----|
+| GHSA-w4xc-px5p-c32w | MEDIUM | Library + Docker API | Blind SSRF via the cache freshness check in `CacheValidator.validate`, outside the egress proxy (CWE-918) | Fetch routed through the pinning egress proxy |
+| GHSA-qj46-wp7m-rgj8 | MEDIUM | Docker API | Page JavaScript injection via untrusted `css_selector` and `wait_for` (CWE-95) | `css_selector` passed to `evaluate()` as an argument; JavaScript `wait_for` refused for untrusted bodies |
+| GHSA-f856-7xp9-w3cc | HIGH | Docker API | Untrusted `CosineStrategy.model_name` picks the HuggingFace model the server loads; code execution with PyTorch < 2.6 (CWE-502) | `model_name` refused from untrusted bodies |
+| GHSA-j843-8p47-rhxp | MEDIUM | Docker API | ReDoS via caller-supplied regex patterns freezes the server (CWE-1333) | `RegexExtractionStrategy.custom`, `RegexChunking.patterns`, and schema `regex` fields refused from untrusted bodies |
+| GHSA-rhjm-7hj7-75fx | MEDIUM | Docker API | Unbounded `delay_before_return_html`, `mean_delay`, `max_range` in untrusted bodies (CWE-770) | Capped at 60 seconds |
+| GHSA-j2qh-f73r-mg3q | MEDIUM | Library + Docker API | Chromium launched with `--ignore-certificate-errors`, so TLS verification was off; sandbox opt-in ignored (CWE-295) | Flag removed; insecure mode only from `ignore_https_errors`; `CRAWL4AI_CHROMIUM_SANDBOX` reaches every browser |
 
 ### Fixed in v0.9.4 (2026-09-23)
 
@@ -198,6 +230,14 @@ Secure-by-default rework of the Docker API server. The pip library is unchanged.
 | CVE-pending-2 | HIGH | Docker API | LFI via `file://` URLs | URL scheme validation added |
 
 ## Security Features
+
+### v0.9.5+
+
+- **Cache freshness check through the egress proxy**: `CacheValidator` uses the same pinning proxy as the seeder and robots.txt
+- **More untrusted fields refused**: JavaScript `wait_for`, `CosineStrategy.model_name`, and caller-supplied regexes
+- **Delay caps**: `delay_before_return_html`, `mean_delay`, and `max_range` capped at 60 seconds for untrusted bodies
+- **TLS verification on in Chromium**: `--ignore-certificate-errors` no longer in the default launch flags
+- **Fail-closed egress pinning**: a crawl that cannot be pinned to the egress proxy is refused
 
 ### v0.9.4+
 

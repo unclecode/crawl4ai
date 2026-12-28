@@ -82,3 +82,20 @@ def test_invalid_rowspan_does_not_expand_to_end_of_group(rowspan):
     """)
 
     assert table["rows"] == [["A", "a1"], ["B", "b1"]]
+
+
+@pytest.mark.parametrize("explicit_header", [True, False])
+def test_zero_colspan_still_counts_as_one(explicit_header):
+    header = '<tr><th colspan="0">Group</th><th>Value</th></tr>'
+    if explicit_header:
+        header = f"<thead>{header}</thead>"
+    body = """
+        <tbody>
+        <tr><td colspan="0">A</td><td>a1</td></tr>
+        <tr><td>B</td><td>b1</td></tr>
+        </tbody>
+    """
+    table = _extract(header + body)
+
+    assert table["headers"] == ["Group", "Value"]
+    assert table["rows"] == [["A", "a1"], ["B", "b1"]]

@@ -102,7 +102,7 @@ async def arun(
     self,
     url: str,
     config: Optional[CrawlerRunConfig] = None,
-    # Legacy parameters for backward compatibility...
+    **kwargs  # see 3.2
 ) -> RunManyReturn:
     ...
 ```
@@ -129,9 +129,9 @@ async with AsyncWebCrawler(config=browser_cfg) as crawler:
         print("Screenshot base64 length:", len(result.screenshot))
 ```
 
-### 3.2 Legacy Parameters Still Accepted
+### 3.2 Crawl Parameters as Direct Arguments
 
-For **backward** compatibility, `arun()` can still accept direct arguments like `css_selector=...`, `word_count_threshold=...`, etc., but we strongly advise migrating them into a **`CrawlerRunConfig`**.
+`arun()` reads crawl parameters like `css_selector=...` or `word_count_threshold=...` from **`CrawlerRunConfig`** only. Passed as direct arguments, they are not applied. Without a config, a warning names them.
 
 ---
 

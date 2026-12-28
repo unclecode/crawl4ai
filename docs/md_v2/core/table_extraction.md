@@ -89,9 +89,9 @@ The strategy pattern allows you to choose different table extraction algorithms 
 
 ### DefaultTableExtraction
 
-In structured table results, body cells with `rowspan` repeat their values
-within the same row group (`tbody` or `tfoot`). A `rowspan="0"` covers the
-remaining rows of that group; a longer span stops at the group's last row.
+In structured table results, a body cell with `rowspan="0"` repeats its value
+through the last row of its group (`tbody` or `tfoot`). A positive row span
+also stops at the group boundary, even if it requests more rows.
 
 The default strategy uses a sophisticated scoring system to identify data tables:
 
@@ -805,7 +805,6 @@ config = CrawlerRunConfig(
 
 ## See Also
 
-- [Extraction Strategies](extraction-strategies.md) - Overview of all extraction strategies
+- [Extraction Strategies](../extraction/no-llm-strategies.md) - Overview of all extraction strategies
 - [Content Selection](content-selection.md) - Using CSS selectors and filters
-- [Performance Optimization](../optimization/performance-tuning.md) - Speed up extraction
-- [Examples](../examples/table_extraction_example.py) - Complete working examples
+- [Examples](https://github.com/unclecode/crawl4ai/blob/main/docs/examples/table_extraction_example.py) - Complete working examples

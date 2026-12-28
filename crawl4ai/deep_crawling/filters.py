@@ -1,11 +1,13 @@
 from abc import ABC, abstractmethod
-from typing import List, Pattern, Set, Union
+from typing import List, Optional, Pattern, Set, Union
 from urllib.parse import urlparse
 from array import array
 import re
 import logging
 from functools import lru_cache
 import fnmatch
+import ipaddress
+import socket
 from dataclasses import dataclass
 import weakref
 import math
@@ -209,7 +211,8 @@ class URLPatternFilter(URLFilter):
                         lambda m: f'({"|".join(m.group(1).split(","))})',
                         pattern,
                     )
-                pattern = fnmatch.translate(pattern)
+                # A leading * already matches any prefix; \A stops search() retrying every offset.
+                pattern = ("\\A" if pattern.startswith("*") else "") + fnmatch.translate(pattern)
             self._path_patterns.append(
                 pattern if isinstance(pattern, Pattern) else re.compile(pattern)
             )
@@ -260,6 +263,10 @@ class ContentTypeFilter(URLFilter):
     """Optimized content type filter using fast lookups"""
 
     __slots__ = ("allowed_types", "_ext_map", "_check_extension")
+
+    @property
+    def check_extension(self) -> bool:
+        return self._check_extension
 
     # Fast extension to mime type mapping
     _MIME_MAP = {
@@ -364,6 +371,10 @@ class ContentTypeFilter(URLFilter):
     @lru_cache(maxsize=1000)
     def _extract_extension(url: str) -> str:
         """Extracts file extension from a URL."""
+        # Drop the query string and fragment, otherwise "page.html?v=2" would
+        # report the extension as "html?v=2".
+        url = url.split("#", 1)[0].split("?", 1)[0]
+
         # Remove scheme (http://, https://) if present
         if "://" in url:
             url = url.split("://", 1)[-1]  # Get everything after '://'
@@ -427,8 +438,17 @@ class DomainFilter(URLFilter):
 
     __slots__ = ("_allowed_domains", "_blocked_domains", "_domain_cache")
 
-    # Regex for fast domain extraction
-    _DOMAIN_REGEX = re.compile(r"://([^/]+)")
+    # Constructor arguments, read back by to_serializable_dict() so the object
+    # survives CrawlerRunConfig.dump()/load().
+    @property
+    def allowed_domains(self) -> Optional[List[str]]:
+        if self._allowed_domains is None:
+            return None
+        return sorted(self._allowed_domains)
+
+    @property
+    def blocked_domains(self) -> Optional[List[str]]:
+        return sorted(self._blocked_domains) or None
 
     def __init__(
         self,
@@ -450,12 +470,34 @@ class DomainFilter(URLFilter):
         )
 
     @staticmethod
-    def _normalize_domains(domains: Union[str, List[str]]) -> Set[str]:
+    def _normalize_domain(domain: str) -> str:
+        """Spell a host the way Chromium does, so a filter entry and a URL host
+        compare equal: lowercase, no trailing dot, IDNA for non-ASCII names,
+        and dotted-quad IPv4 whatever form it came in (octal, hex, one number,
+        IPv4-mapped IPv6)."""
+        host = domain.lower().rstrip(".")
+        if not host.isascii():
+            try:
+                host = host.encode("idna").decode("ascii").rstrip(".")
+            except UnicodeError:
+                return ""
+        try:
+            ip = ipaddress.ip_address(host.strip("[]"))
+            return str(ip.ipv4_mapped or ip) if ip.version == 6 else str(ip)
+        except ValueError:
+            pass
+        try:
+            return socket.inet_ntoa(socket.inet_aton(host))
+        except OSError:
+            return host
+
+    @classmethod
+    def _normalize_domains(cls, domains: Union[str, List[str]]) -> Set[str]:
         """Fast domain normalization"""
         if isinstance(domains, str):
-            return {domains.lower()}
-        return {d.lower() for d in domains}
-    
+            return {cls._normalize_domain(domains)}
+        return {cls._normalize_domain(d) for d in domains}
+
     @staticmethod
     def _is_subdomain(domain: str, parent_domain: str) -> bool:
         """Check if domain is a subdomain of parent_domain"""
@@ -464,9 +506,17 @@ class DomainFilter(URLFilter):
     @staticmethod
     @lru_cache(maxsize=10000)
     def _extract_domain(url: str) -> str:
-        """Ultra-fast domain extraction with regex and caching"""
-        match = DomainFilter._DOMAIN_REGEX.search(url)
-        return match.group(1).lower() if match else ""
+        """Extract the host Chromium would open, dropping userinfo and port.
+        Only http(s): Chromium treats "\\" as "/" there, so it is replaced
+        before urlparse, which would otherwise read "a.com\\@b.com" as b.com."""
+        scheme, sep, rest = url.strip().partition(":")
+        if scheme.lower() not in ("http", "https"):
+            return ""
+        try:
+            host = urlparse(scheme + sep + rest.replace("\\", "/")).hostname
+        except ValueError:
+            return ""
+        return DomainFilter._normalize_domain(host) if host else ""
 
     def apply(self, url: str) -> bool:
         """Optimized domain checking with early returns"""

@@ -102,6 +102,8 @@ EXECUTE_JS_ENABLED = os.environ.get("CRAWL4AI_EXECUTE_JS_ENABLED", "false").lowe
 # an unprivileged user namespace (unprivileged_userns_clone=1) or a seccomp
 # profile, set CRAWL4AI_CHROMIUM_SANDBOX=true to drop --no-sandbox and run the
 # renderer sandboxed. Verify Chromium still starts after flipping it.
+# crawl4ai.browser_manager reads the same variable at launch, so the sandbox
+# also applies to browsers built from a request body, not only this config.
 CHROMIUM_SANDBOX = os.environ.get("CRAWL4AI_CHROMIUM_SANDBOX", "false").lower() == "true"
 
 # Warn loudly if API token is not set (all endpoints unauthenticated)
@@ -757,7 +759,12 @@ async def generate_screenshot(
     legacy_output_path = body.model_dump(include={"output_path"}).get("output_path")
     crawler = None
     try:
-        cfg = CrawlerRunConfig(screenshot=True, screenshot_wait_for=body.screenshot_wait_for, wait_for_images=body.wait_for_images)
+        # Untrusted load, so screenshot_wait_for gets the same cap as every other delay.
+        cfg = CrawlerRunConfig.load(
+            {"screenshot": True, "screenshot_wait_for": body.screenshot_wait_for,
+             "wait_for_images": body.wait_for_images},
+            provenance=Provenance.UNTRUSTED,
+        )
         crawler = await get_crawler(get_default_browser_config())
         results = await crawler.arun(url=body.url, config=cfg)
         if not results[0].success:
@@ -842,8 +849,8 @@ async def execute_js(
             html: str
             success: bool
             cleaned_html: Optional[str] = None
-            media: Dict[str, List[Dict]] = {}
-            links: Dict[str, List[Dict]] = {}
+            media: Dict[str, List[Dict]] = {"images": [], "videos": [], "audios": []}
+            links: Dict[str, List[Dict]] = {"internal": [], "external": []}
             downloaded_files: Optional[List[str]] = None
             js_execution_result: Optional[Dict[str, Any]] = None
             screenshot: Optional[str] = None
@@ -900,7 +907,7 @@ async def llm_endpoint(
     request: Request,
     url: str = Path(...),
     q: str = Query(...),
-    provider: Optional[str] = Query(None, description="LLM provider override, e.g. 'openai/gpt-4o-mini'"),
+    provider: Optional[str] = Query(None, description="LLM provider override, e.g. 'openai/gpt-6-luna'"),
     temperature: Optional[float] = Query(None, description="LLM temperature override"),
     _td: Dict = Depends(token_dep),
 ):
@@ -1032,7 +1039,8 @@ async def stream_process(crawl_request: CrawlRequestWithHooks):
         browser_config=crawl_request.browser_config,
         crawler_config=crawl_request.crawler_config,
         config=config,
-        hooks_config=hooks_config
+        hooks_config=hooks_config,
+        crawler_configs=crawl_request.crawler_configs,
     )
     
     # Add hooks info to response headers if available

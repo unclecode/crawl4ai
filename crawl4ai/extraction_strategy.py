@@ -530,6 +530,13 @@ class CosineStrategy(ExtractionStrategy):
 #######################################################
 # Strategies using LLM-based extraction for text data #
 #######################################################
+class _LLMExtractionError(dict):
+    """A library-generated failure block with the existing serialized shape."""
+
+    def __init__(self, index: int, content: str):
+        super().__init__(index=index, error=True, tags=["error"], content=content)
+
+
 class LLMExtractionStrategy(ExtractionStrategy):
     """
     A strategy that uses an LLM to extract meaningful content from the HTML.
@@ -629,11 +636,12 @@ class LLMExtractionStrategy(ExtractionStrategy):
     
     def __setattr__(self, name, value):
         """Handle attribute setting."""
-        # TODO: Planning to set properties dynamically based on the __init__ signature
-        sig = inspect.signature(self.__init__)
-        all_params = sig.parameters  # Dictionary of parameter names and their details
-
-        if name in self._UNWANTED_PROPS and value is not all_params[name].default:
+        # Runs on every attribute set: read the __init__ signature (slow) only
+        # for the deprecated names that need its defaults.
+        if (
+            name in self._UNWANTED_PROPS
+            and value is not inspect.signature(self.__init__).parameters[name].default
+        ):
             raise AttributeError(f"Setting '{name}' is deprecated. {self._UNWANTED_PROPS[name]}")
         
         super().__setattr__(name, value)  
@@ -718,8 +726,7 @@ class LLMExtractionStrategy(ExtractionStrategy):
 
                 if not content:
                     finish_reason = getattr(response.choices[0], "finish_reason", "unknown")
-                    blocks = [{"index": 0, "error": True, "tags": ["error"],
-                               "content": f"LLM returned no content (finish_reason: {finish_reason})"}]
+                    blocks = [_LLMExtractionError(0, f"LLM returned no content (finish_reason: {finish_reason})")]
                 elif self.force_json_response:
                     blocks = json.loads(_strip_markdown_fences(content))
                     if isinstance(blocks, dict):
@@ -744,9 +751,7 @@ class LLMExtractionStrategy(ExtractionStrategy):
                 parsed, unparsed = split_and_parse_json_objects(raw_content)
                 blocks = parsed
                 if unparsed:
-                    blocks.append(
-                        {"index": 0, "error": True, "tags": ["error"], "content": unparsed}
-                    )
+                    blocks.append(_LLMExtractionError(0, unparsed))
 
             if self.verbose:
                 print(
@@ -762,14 +767,7 @@ class LLMExtractionStrategy(ExtractionStrategy):
             if self.verbose:
                 print(f"[LOG] Error in LLM extraction: {e}")
             # Add error information to extracted_content
-            return [
-                {
-                    "index": ix,
-                    "error": True,
-                    "tags": ["error"],
-                    "content": str(e),
-                }
-            ]
+            return [_LLMExtractionError(ix, str(e))]
 
     def _merge(self, documents, chunk_token_threshold, overlap) -> List[str]:
         """
@@ -829,14 +827,7 @@ class LLMExtractionStrategy(ExtractionStrategy):
                         if self.verbose:
                             print(f"Error in thread execution: {e}")
                         # Add error information to extracted_content
-                        extracted_content.append(
-                            {
-                                "index": 0,
-                                "error": True,
-                                "tags": ["error"],
-                                "content": str(e),
-                            }
-                        )
+                        extracted_content.append(_LLMExtractionError(0, str(e)))
 
         return extracted_content
 
@@ -921,8 +912,7 @@ class LLMExtractionStrategy(ExtractionStrategy):
 
                 if not content:
                     finish_reason = getattr(response.choices[0], "finish_reason", "unknown")
-                    blocks = [{"index": 0, "error": True, "tags": ["error"],
-                               "content": f"LLM returned no content (finish_reason: {finish_reason})"}]
+                    blocks = [_LLMExtractionError(0, f"LLM returned no content (finish_reason: {finish_reason})")]
                 elif self.force_json_response:
                     blocks = json.loads(_strip_markdown_fences(content))
                     if isinstance(blocks, dict):
@@ -943,9 +933,7 @@ class LLMExtractionStrategy(ExtractionStrategy):
                 parsed, unparsed = split_and_parse_json_objects(raw_content)
                 blocks = parsed
                 if unparsed:
-                    blocks.append(
-                        {"index": 0, "error": True, "tags": ["error"], "content": unparsed}
-                    )
+                    blocks.append(_LLMExtractionError(0, unparsed))
 
             if self.verbose:
                 print(
@@ -960,14 +948,7 @@ class LLMExtractionStrategy(ExtractionStrategy):
         except Exception as e:
             if self.verbose:
                 print(f"[LOG] Error in LLM extraction: {e}")
-            return [
-                {
-                    "index": ix,
-                    "error": True,
-                    "tags": ["error"],
-                    "content": str(e),
-                }
-            ]
+            return [_LLMExtractionError(ix, str(e))]
 
     async def arun(self, url: str, sections: List[str]) -> List[Dict[str, Any]]:
         """
@@ -1004,14 +985,7 @@ class LLMExtractionStrategy(ExtractionStrategy):
             if isinstance(result, Exception):
                 if self.verbose:
                     print(f"Error in async extraction: {result}")
-                extracted_content.append(
-                    {
-                        "index": 0,
-                        "error": True,
-                        "tags": ["error"],
-                        "content": str(result),
-                    }
-                )
+                extracted_content.append(_LLMExtractionError(0, str(result)))
             else:
                 extracted_content.extend(result)
 
@@ -2682,12 +2656,21 @@ class RegexExtractionStrategy(ExtractionStrategy):
     ) -> None:
         """
         Args:
-            patterns: Custom patterns overriding or extending defaults.
-                      Dict[label, regex] or list[tuple(label, regex)].
+            pattern: Built-in patterns to use, OR-ed flags (e.g. Email | Url).
+            custom: Custom patterns overriding or extending the built-ins.
+                    Dict[label, regex] or list[tuple(label, regex)].
             input_format: "html", "markdown" or "text".
             **kwargs: Forwarded to ExtractionStrategy.
         """
         super().__init__(input_format=input_format, **kwargs)
+
+        # Keep the constructor arguments: to_serializable_dict() reads them
+        # back by name, so without them CrawlerRunConfig.dump() (and the Docker
+        # client) sent this strategy with no patterns at all.
+        if custom is not None and not isinstance(custom, dict):
+            custom = list(custom)
+        self.pattern = int(pattern)  # plain int, so dump() needs no enum
+        self.custom = custom
 
         # 1️⃣  take only the requested built-ins
         merged: Dict[str, str] = {

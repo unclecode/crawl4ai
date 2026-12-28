@@ -30,7 +30,7 @@ DEFAULT_CONFIG = {
         "timeout_keep_alive": 300,
     },
     "llm": {
-        "provider": "openai/gpt-4o-mini",
+        "provider": "openai/gpt-6-luna",
     },
     "redis": {
         "host": "localhost",
@@ -60,7 +60,7 @@ DEFAULT_CONFIG = {
         },
     },
     "crawler": {
-        "base_config": {"simulate_user": True},
+        "base_config": {},
         "memory_threshold_percent": 95.0,
         "rate_limiter": {"enabled": True, "base_delay": [1.0, 2.0]},
         "timeouts": {"stream_init": 30.0, "batch_process": 300.0},
@@ -72,8 +72,6 @@ DEFAULT_CONFIG = {
                 "--disable-dev-shm-usage",
                 "--disable-gpu",
                 "--disable-software-rasterizer",
-                "--allow-insecure-localhost",
-                "--ignore-certificate-errors",
             ],
         },
     },
