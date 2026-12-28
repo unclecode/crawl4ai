@@ -136,12 +136,17 @@ def _is_cache_valid(
             data = json.load(f)
 
         # Check version
-        if data.get("version") != 1:
+        if not isinstance(data, dict) or data.get("version") != 1:
             return False
 
         # Check TTL
         if ttl_hours > 0:
-            created_at = datetime.fromisoformat(data["created_at"].replace("Z", "+00:00"))
+            timestamp = data.get("created_at")
+            if not isinstance(timestamp, str):
+                return False
+            created_at = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+            if created_at.tzinfo is None:
+                return False
             age_hours = (datetime.now(timezone.utc) - created_at).total_seconds() / 3600
             if age_hours > ttl_hours:
                 return False
@@ -149,14 +154,16 @@ def _is_cache_valid(
         # Check lastmod
         if validate_lastmod and current_lastmod:
             cached_lastmod = data.get("sitemap_lastmod")
+            if cached_lastmod is not None and not isinstance(cached_lastmod, str):
+                return False
             if cached_lastmod and current_lastmod > cached_lastmod:
                 return False
 
-        # Check URL count (sanity check - if 0, likely corrupted)
-        if data.get("url_count", 0) == 0:
+        # A positive count alone can mask a missing or truncated URL list.
+        urls = data.get("urls")
+        if not isinstance(urls, list) or not urls or len(urls) != data.get("url_count"):
             return False
-
-        return True
+        return all(isinstance(url, str) and url for url in urls)
 
     except (json.JSONDecodeError, KeyError, ValueError, IOError):
         # Corrupted cache - return False to trigger refetch
