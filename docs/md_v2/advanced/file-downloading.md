@@ -7,12 +7,13 @@ This guide explains how to use Crawl4AI to handle file downloads during crawling
 To enable downloads, set the `accept_downloads` parameter in the `BrowserConfig` object and pass it to the crawler.
 
 ```python
+import asyncio
 from crawl4ai.async_configs import BrowserConfig, AsyncWebCrawler
 
 async def main():
     config = BrowserConfig(accept_downloads=True)  # Enable downloads globally
     async with AsyncWebCrawler(config=config) as crawler:
-        # ... your crawling logic ...
+        result = await crawler.arun(url="https://www.python.org/downloads/")
 
 asyncio.run(main())
 ```
