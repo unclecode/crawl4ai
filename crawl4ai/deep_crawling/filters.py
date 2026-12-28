@@ -146,6 +146,16 @@ class URLPatternFilter(URLFilter):
         use_glob: bool = True,
         reverse: bool = False,
     ):
+        """Initialize URLPatternFilter.
+
+        Args:
+            patterns: Single pattern or list of patterns (strings or pre-compiled ``re.Pattern`` objects).
+            use_glob: When ``True`` (default), string patterns use glob/heuristic classification.
+                When ``False``, string patterns are compiled as regular expressions and matched
+                with ``re.search`` against the full URL (pre-compiled ``re.Pattern`` objects are
+                already regexes and are used directly).
+            reverse: When ``True``, invert match results.
+        """
         super().__init__()
         # Store original constructor params for serialization
         self.patterns = patterns
@@ -167,7 +177,11 @@ class URLPatternFilter(URLFilter):
     def _categorize_pattern(self, pattern: str) -> int:
         """Categorize pattern for specialized handling"""
         if not isinstance(pattern, str):
+            # Pre-compiled re.Pattern bypasses use_glob and is added directly via PATH.
             return self.PATTERN_TYPES["PATH"]
+
+        if not self.use_glob:
+            return self.PATTERN_TYPES["REGEX"]
 
         # Check if it's a regex pattern
         if pattern.startswith("^") or pattern.endswith("$") or "\\d" in pattern:
@@ -188,10 +202,15 @@ class URLPatternFilter(URLFilter):
         """Add pattern to appropriate matcher"""
         if pattern_type == self.PATTERN_TYPES["REGEX"]:
             # For regex patterns, compile directly without glob translation
-            if isinstance(pattern, str) and (
-                pattern.startswith("^") or pattern.endswith("$") or "\\d" in pattern
-            ):
-                self._path_patterns.append(re.compile(pattern))
+            if isinstance(pattern, str):
+                try:
+                    self._path_patterns.append(re.compile(pattern))
+                except re.error as exc:
+                    if not self.use_glob:
+                        raise ValueError(
+                            f"URLPatternFilter: {pattern!r} is not a valid regex (use_glob=False)"
+                        ) from exc
+                    raise
                 return
         elif pattern_type == self.PATTERN_TYPES["SUFFIX"]:
             self._simple_suffixes.add(pattern[2:])

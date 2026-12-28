@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `URLPatternFilter(..., use_glob=False)` now compiles string patterns as regular expressions (matched via `re.search` against the full URL) and raises `ValueError` chained from `re.error` on invalid regex syntax.
+
 ## [0.9.7] - 2026-12-24
 
 0.9.7 is a security and bug-fix release. It closes six coordinated-disclosure advisories. Three reach the library: JavaScript injection through `process_iframes`, memory exhaustion through a table header `colspan`, and a ReDoS through robots.txt wildcards. Three are in the Docker server: a result cache shared between API callers, an uncapped `VirtualScrollConfig`, and a viewport cap bypass. It also ships the bug fixes that landed on `develop` since 0.9.6. Everyone should upgrade.
