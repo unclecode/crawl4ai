@@ -595,7 +595,7 @@ It's easy to **extract attributes** (like `href`, `src`, or `data-xxx`) from you
 }
 ```
 
-You can define them in **`baseFields`** (extracted from the main container element) or in each field's sub-lists. This is especially helpful if you need an item's link or ID stored in the parent `<div>`.
+At the top level, **`baseFields`** reads attributes from the main container. Inside a `"type": "list"` field, it reads attributes from each matched list item. For example, a list of comments can read `data-user-id` from each comment's `<div>` and use `fields` to extract the text from its children. If both define the same name, a value from `fields` takes precedence.
 
 ---
 

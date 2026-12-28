@@ -1137,6 +1137,16 @@ class JsonElementExtractionStrategy(ExtractionStrategy):
 
             if field["type"] == "list":
                 elements = self._get_elements(element, field["selector"])
+                base_fields = field.get("baseFields")
+                if base_fields:
+                    # A missing base attribute should fall back per field, even with a transform.
+                    return [
+                        {
+                            **self._extract_item(el, base_fields),
+                            **self._extract_list_item(el, field["fields"]),
+                        }
+                        for el in elements
+                    ]
                 return [self._extract_list_item(el, field["fields"]) for el in elements]
 
             if field["type"] == "nested_list":

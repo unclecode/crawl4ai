@@ -341,6 +341,51 @@ async def test_lxml_caching_performance(local_server):
         )
 
 
+@pytest.mark.parametrize(
+    "strategy, base, item, name",
+    [
+        (JsonCssExtractionStrategy, "section", "article", "span"),
+        (JsonLxmlExtractionStrategy, "section", "article", "span"),
+        (JsonXPathExtractionStrategy, "//section", ".//article", ".//span"),
+    ],
+)
+def test_list_base_fields_belong_to_each_item(strategy, base, item, name):
+    """The comments example in JSON_SCHEMA_BUILDER_XPATH puts baseFields on a list."""
+    schema = {
+        "baseSelector": base,
+        "fields": [
+            {
+                "name": "comments",
+                "type": "list",
+                "selector": item,
+                "baseFields": [
+                    {"name": "id", "type": "attribute", "attribute": "data-user-id"},
+                    {
+                        "name": "user",
+                        "type": "attribute",
+                        "attribute": "data-user",
+                        "transform": "strip",
+                    },
+                ],
+                "fields": [{"name": "user", "type": "text", "selector": name}],
+            }
+        ],
+    }
+    html = """
+        <section data-user-id="parent">
+            <article data-user-id="123" data-user="old"><span>Jo</span></article>
+            <article data-user=" Guest "></article>
+            <article data-user-id="456"><span>Ali</span></article>
+        </section>
+    """
+    [result] = strategy(schema).extract("https://example.com/", html)
+    assert result["comments"] == [
+        {"id": "123", "user": "Jo"},
+        {"user": "Guest"},
+        {"id": "456", "user": "Ali"},
+    ]
+
+
 # ---------------------------------------------------------------------------
 # RegexExtractionStrategy
 # ---------------------------------------------------------------------------
