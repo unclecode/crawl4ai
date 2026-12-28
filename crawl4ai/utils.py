@@ -3200,6 +3200,25 @@ class HeadPeekr:
                 
         return meta_tags
 
+    @staticmethod
+    def get_canonical(head_content: str, url: str):
+        """Resolve a canonical link against the document's base URL."""
+        if "canonical" not in head_content.lower():
+            return None
+
+        head = BeautifulSoup(head_content, "lxml")
+        link = head.find("link", rel=re.compile(r"^canonical$", re.I), href=True)
+        if not link or not link["href"].strip():
+            return None
+
+        base = head.find("base", href=True)
+        try:
+            if base:
+                url = urljoin(url, base["href"].strip())
+            return urljoin(url, link["href"].strip())
+        except ValueError:
+            return None
+
     def get_title(head_content: str):
         title_match = re.search(r'<title>(.*?)</title>', head_content, re.IGNORECASE | re.DOTALL)
         return title_match.group(1) if title_match else None

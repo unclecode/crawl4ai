@@ -677,7 +677,9 @@ class SEOFilter(URLFilter):
             "meta_description": self._score_meta_description(
                 meta.get("description", "")
             ),
-            "canonical": self._score_canonical(meta.get("canonical"), url),
+            "canonical": self._score_canonical(
+                HeadPeekr.get_canonical(head_content, url) or meta.get("canonical"), url
+            ),
             "robot_ok": 1.0 if "noindex" not in meta.get("robots", "") else 0.0,
             "schema_org": self._score_schema_org(head_content),
             "url_quality": self._score_url_quality(parsed_url),
