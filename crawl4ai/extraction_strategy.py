@@ -2637,6 +2637,14 @@ class RegexExtractionStrategy(ExtractionStrategy):
         "credit_card":     r"\b(?:4\d{12}(?:\d{3})?|5[1-5]\d{14}|3[47]\d{13}|6(?:011|5\d{2})\d{12})\b",
     }
 
+    # Python counts Chinese, Japanese, Korean and Thai characters as word
+    # characters, and those languages put no space after a number, so ``\b``
+    # misses the end of "5,000" in "5,000원" and the Number pattern returned
+    # "5". The built-in patterns also accept the edge next to such a character.
+    # Thai digits are left out of the range: they are part of a number.
+    _UNSPACED = r"[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af\u0e00-\u0e4f\u0e5a-\u0e7f]"
+    _EDGE = rf"(?:\b|(?<={_UNSPACED})|(?={_UNSPACED}))"
+
     _FLAGS = re.IGNORECASE | re.MULTILINE
     _UNWANTED_PROPS = {
         "provider": "Use llm_config instead",
@@ -2674,7 +2682,7 @@ class RegexExtractionStrategy(ExtractionStrategy):
 
         # 1️⃣  take only the requested built-ins
         merged: Dict[str, str] = {
-            key: rx
+            key: rx.replace(r"\b", self._EDGE)
             for key, rx in self.DEFAULT_PATTERNS.items()
             if getattr(self._B, key.upper()).value & pattern
         }
