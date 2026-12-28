@@ -56,6 +56,16 @@ class TestHelperFunctions:
     def test_format_size_gigabytes(self):
         assert _format_size(3 * 1024 * 1024 * 1024) == "3.0 GB"
 
+    def test_format_size_moves_up_when_rounding_reaches_1024(self):
+        # Just under a unit, one decimal rounds to 1024.0 of the smaller one
+        assert _format_size(1024 * 1024 - 1) == "1.0 MB"
+        assert _format_size(1024 * 1024 * 1024 - 1) == "1.0 GB"
+        assert _format_size(1024**4 - 1) == "1.0 TB"
+        assert _format_size(1023.96) == "1.0 KB"
+        # Values that still round below 1024 keep the smaller unit
+        assert _format_size(1024 * 1024 - 60) == "1023.9 KB"
+        assert _format_size(1023) == "1023.0 B"
+
     def test_get_size_file(self, tmp_path):
         test_file = tmp_path / "test.txt"
         test_file.write_text("x" * 100)
