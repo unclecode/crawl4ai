@@ -173,15 +173,12 @@ RUN pip install --no-cache-dir --upgrade pip && \
     python -c "import crawl4ai; print('✅ crawl4ai is ready to rock!')" && \
     python -c "from playwright.sync_api import sync_playwright; print('✅ Playwright is feeling dramatic!')"
 
+# Playwright and Patchright install as root but run as appuser. Keep a single
+# root-owned browser store outside both home directories and writable caches.
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 RUN crawl4ai-setup
 
 RUN playwright install --with-deps
-
-RUN mkdir -p /home/appuser/.cache/ms-playwright \
-    && cp -r /root/.cache/ms-playwright/chromium-* \
-        /root/.cache/ms-playwright/chromium_headless_shell-* \
-        /home/appuser/.cache/ms-playwright/ \
-    && chown -R appuser:appuser /home/appuser/.cache/ms-playwright
 
 RUN crawl4ai-doctor
 
