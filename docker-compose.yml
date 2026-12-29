@@ -35,7 +35,7 @@ x-base-config: &base-config
     - /var/lib/redis:uid=999,gid=999,mode=0700
     - /var/lib/crawl4ai/outputs:uid=999,gid=999,mode=0700
     - /home/appuser/.crawl4ai:uid=999,gid=999,mode=0700
-    # Keep the baked Playwright browser under ~/.cache/ms-playwright visible.
+    # Only the URL seeder needs a writable cache; browser binaries live in /ms-playwright.
     - /home/appuser/.cache/url_seeder:uid=999,gid=999,mode=0700
     - /home/appuser/.gunicorn:uid=999,gid=999,mode=0700
   deploy:

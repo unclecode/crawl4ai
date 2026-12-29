@@ -57,18 +57,13 @@ class TestDockerfile:
         assert "/var/lib/crawl4ai/outputs" in dockerfile
         assert "chmod 700 /var/lib/crawl4ai/outputs" in dockerfile
 
-    def test_playwright_headless_shell_is_copied_to_runtime_cache(self, dockerfile):
-        # Playwright launches chromium_headless_shell for headless crawls. The
-        # image runs as appuser, so both Chromium artifacts must be copied out
-        # of root's install cache.
-        cache_copy = re.search(
-            r"cp -r(?P<artifacts>(?:(?!&&).)*)/home/appuser/\.cache/ms-playwright/",
-            dockerfile,
-            re.DOTALL,
-        )
-        assert cache_copy, "Dockerfile must copy Playwright artifacts into appuser's cache"
-        assert "chromium-*" in cache_copy.group("artifacts")
-        assert "chromium_headless_shell-*" in cache_copy.group("artifacts")
+    def test_browser_store_is_shared_by_installers_and_runtime(self, dockerfile):
+        # Both Chromium and its headless shell must be discoverable outside
+        # /root, even when the runtime user's home is mounted as a volume.
+        store = dockerfile.index("ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright")
+        assert store < dockerfile.index("RUN crawl4ai-setup")
+        assert store < dockerfile.index("RUN playwright install --with-deps")
+        assert "/root/.cache/ms-playwright" not in dockerfile
 
     def test_runs_as_non_root(self, dockerfile):
         assert re.search(r"^USER\s+appuser", dockerfile, re.MULTILINE)
@@ -120,7 +115,10 @@ class TestCompose:
         assert "/home/appuser/.gunicorn:uid=999,gid=999,mode=0700" in compose
 
     def test_playwright_cache_is_not_shadowed(self, compose):
-        assert "/home/appuser/.cache\n" not in compose
+        import yaml
+
+        mounts = yaml.safe_load(compose)["x-base-config"]["tmpfs"]
+        assert all(mount.split(":", 1)[0] != "/ms-playwright" for mount in mounts)
         assert "/home/appuser/.cache/url_seeder:uid=999,gid=999,mode=0700" in compose
 
 

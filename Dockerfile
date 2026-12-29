@@ -1,4 +1,4 @@
-FROM python:3.12-slim-bookworm AS build
+FROM python:3.12-slim-bookworm AS base
 
 # C4ai version
 ARG C4AI_VER=0.9.7
@@ -46,15 +46,12 @@ RUN curl -fsSL https://packages.redis.io/keys/deb | gpg --dearmor -o /usr/share/
     > /etc/apt/sources.list.d/redis.list
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
     curl \
     wget \
     gnupg \
-    git \
-    cmake \
-    pkg-config \
-    python3-dev \
-    libjpeg-dev \
+    libjpeg62-turbo \
+    libatomic1 \
+    libgomp1 \
     redis-tools${REDIS_VERSION:+=$REDIS_VERSION} \
     redis-server${REDIS_VERSION:+=$REDIS_VERSION} \
     supervisor \
@@ -102,13 +99,13 @@ fi
 RUN if [ "$TARGETARCH" = "arm64" ]; then \
     echo "🦾 Installing ARM-specific optimizations"; \
     apt-get update && apt-get install -y --no-install-recommends \
-    libopenblas-dev \
+    libopenblas0 \
     && apt-get clean \ 
     && rm -rf /var/lib/apt/lists/*; \
 elif [ "$TARGETARCH" = "amd64" ]; then \
     echo "🖥️ Installing AMD64-specific optimizations"; \
     apt-get update && apt-get install -y --no-install-recommends \
-    libomp-dev \
+    libomp5 \
     && apt-get clean \ 
     && rm -rf /var/lib/apt/lists/*; \
 else \
@@ -122,6 +119,15 @@ RUN groupadd -r appuser && useradd --no-log-init -r -g appuser appuser
 RUN mkdir -p /home/appuser && chown -R appuser:appuser /home/appuser
 
 WORKDIR ${APP_HOME}
+RUN pip install --no-cache-dir --upgrade pip
+
+# Keep native build tools and the source checkout out of the server image.
+FROM base AS python-deps
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential git cmake pkg-config python3-dev libjpeg-dev \
+    && if [ "$TARGETARCH" = "arm64" ]; then apt-get install -y --no-install-recommends libopenblas-dev; \
+       elif [ "$TARGETARCH" = "amd64" ]; then apt-get install -y --no-install-recommends libomp-dev; fi \
+    && rm -rf /var/lib/apt/lists/*
 
 RUN echo '#!/bin/bash\n\
 if [ "$USE_LOCAL" = "true" ]; then\n\
@@ -135,11 +141,6 @@ else\n\
     done\n\
     pip install --no-cache-dir /tmp/crawl4ai\n\
 fi' > /tmp/install.sh && chmod +x /tmp/install.sh
-
-COPY . /tmp/project/
-
-# Copy supervisor config first (might need root later, but okay for now)
-COPY deploy/docker/supervisord.conf .
 
 COPY deploy/docker/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
@@ -156,6 +157,7 @@ RUN if [ "$INSTALL_TYPE" = "all" ] ; then \
         python -m nltk.downloader punkt stopwords ; \
     fi
 
+COPY . /tmp/project/
 RUN if [ "$INSTALL_TYPE" = "all" ] ; then \
         pip install "/tmp/project/[all]" && \
         python -m crawl4ai.model_loader ; \
@@ -168,20 +170,26 @@ RUN if [ "$INSTALL_TYPE" = "all" ] ; then \
         pip install "/tmp/project" ; \
     fi
 
-RUN pip install --no-cache-dir --upgrade pip && \
-    /tmp/install.sh && \
+RUN /tmp/install.sh && \
     python -c "import crawl4ai; print('✅ crawl4ai is ready to rock!')" && \
     python -c "from playwright.sync_api import sync_playwright; print('✅ Playwright is feeling dramatic!')"
 
+# Optional installs populate these directories with model and tokenizer data.
+RUN mkdir -p /root/nltk_data /root/.cache /root/.crawl4ai
+
+FROM base AS build
+COPY --from=python-deps /usr/local/lib/python3.12/site-packages/ /usr/local/lib/python3.12/site-packages/
+COPY --from=python-deps /usr/local/bin/ /usr/local/bin/
+COPY --from=python-deps /root/nltk_data/ /root/nltk_data/
+COPY --from=python-deps /root/.cache/ /root/.cache/
+COPY --from=python-deps /root/.crawl4ai/ /root/.crawl4ai/
+
+# Playwright and Patchright install as root but run as appuser. Keep a single
+# root-owned browser store outside both home directories and writable caches.
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 RUN crawl4ai-setup
 
 RUN playwright install --with-deps
-
-RUN mkdir -p /home/appuser/.cache/ms-playwright \
-    && cp -r /root/.cache/ms-playwright/chromium-* \
-        /root/.cache/ms-playwright/chromium_headless_shell-* \
-        /home/appuser/.cache/ms-playwright/ \
-    && chown -R appuser:appuser /home/appuser/.cache/ms-playwright
 
 RUN crawl4ai-doctor
 
