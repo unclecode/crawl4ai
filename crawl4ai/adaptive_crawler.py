@@ -1794,11 +1794,16 @@ class AdaptiveCrawler:
         filepath.parent.mkdir(parents=True, exist_ok=True)
         
         if format == "jsonl":
+            # Keep the first (one-based) position when a URL was crawled twice.
+            order_by_url = {}
+            for position, url in enumerate(self.state.crawl_order, start=1):
+                order_by_url.setdefault(url, position)
+
             # Export as JSONL - one CrawlResult per line
             with open(filepath, 'w', encoding='utf-8') as f:
                 for result in self.state.knowledge_base:
                     # Convert CrawlResult to dict
-                    result_dict = self._crawl_result_to_export_dict(result)
+                    result_dict = self._crawl_result_to_export_dict(result, order_by_url)
                     # Write as single line JSON
                     f.write(json.dumps(result_dict, ensure_ascii=False) + '\n')
             
@@ -1806,7 +1811,9 @@ class AdaptiveCrawler:
         else:
             raise ValueError(f"Unsupported export format: {format}")
     
-    def _crawl_result_to_export_dict(self, result) -> Dict[str, Any]:
+    def _crawl_result_to_export_dict(
+        self, result, order_by_url: Dict[str, int]
+    ) -> Dict[str, Any]:
         """Convert CrawlResult to a dictionary for export"""
         # Extract all available fields
         export_dict = {
@@ -1836,7 +1843,7 @@ class AdaptiveCrawler:
         # Add crawl-specific metadata
         if self.state:
             export_dict['crawl_metadata'] = {
-                'crawl_order': self.state.crawl_order.index(export_dict['url']) + 1 if export_dict['url'] in self.state.crawl_order else 0,
+                'crawl_order': order_by_url.get(export_dict['url'], 0),
                 'confidence_at_crawl': self.state.metrics.get('confidence', 0),
                 'total_documents': self.state.total_documents
             }
