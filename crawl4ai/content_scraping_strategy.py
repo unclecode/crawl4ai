@@ -949,9 +949,18 @@ class LXMLWebScrapingStrategy(ContentScrapingStrategy):
             # Remove empty elements
             self.remove_empty_elements_fast(body, 1)
 
-            # Remove unneeded attributes
+            # Remove unneeded attributes. keep_attrs adds names to the default ones
+            # (lowercase, as lxml parses them); anything else in it is ignored.
+            important_attrs = None  # the default ones
+            keep_attrs = kwargs.get("keep_attrs")
+            if isinstance(keep_attrs, (list, tuple, set)):
+                names = {name.lower() for name in keep_attrs if isinstance(name, str)}
+                if not names.issubset(IMPORTANT_ATTRS):
+                    important_attrs = names.union(IMPORTANT_ATTRS)
             self.remove_unwanted_attributes_fast(
-                body, keep_data_attributes=kwargs.get("keep_data_attributes", False)
+                body,
+                important_attrs=important_attrs,
+                keep_data_attributes=kwargs.get("keep_data_attributes", False),
             )
 
             # Generate output HTML
