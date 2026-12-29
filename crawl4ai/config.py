@@ -27,6 +27,7 @@ PROVIDER_MODELS = {
     "deepseek/deepseek-chat": os.getenv("DEEPSEEK_API_KEY"),
 }
 PROVIDER_MODELS_PREFIXES = {
+    "minimax/": os.getenv("MINIMAX_API_KEY"),
     "ollama": "no-token-needed",  # Any model from Ollama no need for API token
     "groq": os.getenv("GROQ_API_KEY"),
     "openai": os.getenv("OPENAI_API_KEY"),
