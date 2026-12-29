@@ -368,9 +368,19 @@ class CosineStrategy(ExtractionStrategy):
                 with torch.no_grad():
                     model_output = self.model(**encoded_input)
 
-                # Get embeddings from the last hidden state (mean pooling)
-                embeddings = model_output.last_hidden_state.mean(dim=1).cpu().numpy()
-                all_embeddings.append(embeddings)
+                # Padding can have nonzero hidden states even with attention masked.
+                hidden = model_output.last_hidden_state
+                mask = encoded_input.get("attention_mask")
+                if mask is None:
+                    embeddings = hidden.mean(dim=1)
+                else:
+                    mask = mask.bool().unsqueeze(-1)
+                    # Accumulate half-precision states in float32 before dividing.
+                    dtype = torch.promote_types(hidden.dtype, torch.float32)
+                    summed = hidden.masked_fill(~mask, 0).sum(dim=1, dtype=dtype)
+                    counts = mask.sum(dim=1).clamp_min(1)
+                    embeddings = (summed / counts).to(hidden.dtype)
+                all_embeddings.append(embeddings.cpu().numpy())
 
             self.buffer_embeddings = np.vstack(all_embeddings)
         elif self.device.type == "cpu":
