@@ -124,6 +124,28 @@ class BaseDispatcher(ABC):
         # No match found - return None to indicate URL should be skipped
         return None
 
+    async def _arun_with_retries(
+        self, url: str, config: CrawlerRunConfig, task_id: str
+    ) -> Tuple[CrawlResult, bool]:
+        """Crawl a URL and request it again while the site rate-limits it.
+
+        Returns the last result and whether it is still rate-limited after
+        ``rate_limiter.max_retries`` retries.
+        """
+        limiter = self.rate_limiter
+        retries = 0
+        while True:
+            result = await self.crawler.arun(url, config=config, session_id=task_id)
+            if not limiter or not result.status_code:
+                return result, False
+            limiter.update_delay(url, result.status_code)
+            if result.status_code not in limiter.rate_limit_codes:
+                return result, False
+            if retries >= limiter.max_retries:
+                return result, True
+            retries += 1
+            await limiter.wait_if_needed(url)
+
     @abstractmethod
     async def crawl_url(
         self,
@@ -317,18 +339,19 @@ class MemoryAdaptiveDispatcher(BaseDispatcher):
                 )
             
             # Execute the crawl with selected config
-            result = await self.crawler.arun(url, config=selected_config, session_id=task_id)
+            result, rate_limited = await self._arun_with_retries(
+                url, selected_config, task_id
+            )
             
             # Measure memory usage
             end_memory = process.memory_info().rss / (1024 * 1024)
             memory_usage = peak_memory = end_memory - start_memory
             
             # Handle rate limiting
-            if self.rate_limiter and result.status_code:
-                if not self.rate_limiter.update_delay(url, result.status_code):
-                    error_message = f"Rate limit retry count exceeded for domain {urlparse(url).netloc}"
-                    if self.monitor:
-                        self.monitor.update_task(task_id, status=CrawlStatus.FAILED)
+            if rate_limited:
+                error_message = f"Rate limit retry count exceeded for domain {urlparse(url).netloc}"
+                if self.monitor:
+                    self.monitor.update_task(task_id, status=CrawlStatus.FAILED)
                         
             # Update status based on result
             if not result.success:
@@ -701,26 +724,27 @@ class SemaphoreDispatcher(BaseDispatcher):
             async with semaphore:
                 process = psutil.Process()
                 start_memory = process.memory_info().rss / (1024 * 1024)
-                result = await self.crawler.arun(url, config=selected_config, session_id=task_id)
+                result, rate_limited = await self._arun_with_retries(
+                    url, selected_config, task_id
+                )
                 end_memory = process.memory_info().rss / (1024 * 1024)
 
                 memory_usage = peak_memory = end_memory - start_memory
 
-                if self.rate_limiter and result.status_code:
-                    if not self.rate_limiter.update_delay(url, result.status_code):
-                        error_message = f"Rate limit retry count exceeded for domain {urlparse(url).netloc}"
-                        if self.monitor:
-                            self.monitor.update_task(task_id, status=CrawlStatus.FAILED)
-                        return CrawlerTaskResult(
-                            task_id=task_id,
-                            url=url,
-                            result=result,
-                            memory_usage=memory_usage,
-                            peak_memory=peak_memory,
-                            start_time=start_time,
-                            end_time=time.time(),
-                            error_message=error_message,
-                        )
+                if rate_limited:
+                    error_message = f"Rate limit retry count exceeded for domain {urlparse(url).netloc}"
+                    if self.monitor:
+                        self.monitor.update_task(task_id, status=CrawlStatus.FAILED)
+                    return CrawlerTaskResult(
+                        task_id=task_id,
+                        url=url,
+                        result=result,
+                        memory_usage=memory_usage,
+                        peak_memory=peak_memory,
+                        start_time=start_time,
+                        end_time=time.time(),
+                        error_message=error_message,
+                    )
 
                 if not result.success:
                     error_message = result.error_message
