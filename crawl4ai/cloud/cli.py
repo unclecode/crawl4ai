@@ -45,7 +45,12 @@ def save_global_config(config: dict):
     config_dir = Path.home() / ".crawl4ai"
     config_dir.mkdir(parents=True, exist_ok=True)
     config_file = config_dir / "global.yml"
-    with open(config_file, "w") as f:
+    # global.yml holds API tokens, so keep it owner-only (0600) regardless
+    # of umask, and tighten a pre-existing world-readable file on save.
+    fd = os.open(config_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    if os.name != "nt":
+        os.fchmod(fd, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
         yaml.dump(config, f)
 
 
