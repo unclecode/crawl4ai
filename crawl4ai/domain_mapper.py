@@ -163,6 +163,8 @@ class DomainMapper:
 
         self._seeder: Optional[AsyncUrlSeeder] = None
         self._rate_sem: Optional[asyncio.Semaphore] = None
+        # Scheme each host answered on during validation
+        self._host_schemes: Dict[str, str] = {}
 
     # ──────────────────────── lifecycle
 
@@ -481,6 +483,7 @@ class DomainMapper:
                     resp = await self.client.head(
                         url, timeout=config.http_timeout, follow_redirects=False
                     )
+                    self._host_schemes[host] = scheme
                     # Record redirect target for dedup
                     if resp.status_code in (301, 302, 303, 307, 308):
                         loc = resp.headers.get("location", "")
@@ -498,6 +501,10 @@ class DomainMapper:
             if r:
                 validated.add(r)
         return validated
+
+    def _origin(self, host: str) -> str:
+        """Origin to scan a host on: https unless it only answered on http."""
+        return f"{self._host_schemes.get(host, 'https')}://{host}"
 
     # ════════════════════════════════════════════════════════════════════════
     #  PHASE 2: PER-HOST SCANNING
@@ -624,7 +631,7 @@ class DomainMapper:
     ) -> Optional[Soft404Fingerprint]:
         """Fetch a known-bad URL to fingerprint soft-404 responses."""
         random_path = f"/c4ai-probe-{uuid.uuid4().hex[:12]}"
-        url = f"https://{host}{random_path}"
+        url = f"{self._origin(host)}{random_path}"
         try:
             resp = await self.client.get(
                 url, timeout=config.http_timeout, follow_redirects=True
@@ -764,7 +771,7 @@ class DomainMapper:
         valid_urls: List[str] = []
 
         async def probe_one(path: str) -> Optional[str]:
-            url = f"https://{host}{path}"
+            url = f"{self._origin(host)}{path}"
             try:
                 if self._rate_sem:
                     async with self._rate_sem:
@@ -821,7 +828,7 @@ class DomainMapper:
         discovered: List[str] = []
 
         for feed_path in FEED_PATHS:
-            url = f"https://{host}{feed_path}"
+            url = f"{self._origin(host)}{feed_path}"
             try:
                 resp = await self.client.get(
                     url, timeout=config.http_timeout, follow_redirects=True
@@ -905,7 +912,7 @@ class DomainMapper:
     ) -> List[str]:
         """Extract internal links from a host's homepage."""
         urls: List[str] = []
-        base_url = f"https://{host}/"
+        base_url = f"{self._origin(host)}/"
 
         try:
             resp = await self.client.get(

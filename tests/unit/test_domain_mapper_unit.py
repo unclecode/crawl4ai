@@ -1,8 +1,10 @@
 """Unit tests for DomainMapper: soft-404, robots.txt, feeds, normalization, nonsense filter."""
 import asyncio
 import hashlib
+import httpx
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
+from crawl4ai.async_configs import DomainMapperConfig
 from crawl4ai.domain_mapper import (
     DomainMapper,
     Soft404Fingerprint,
@@ -366,6 +368,7 @@ class TestHomepageLinkExtraction:
 
         mapper = DomainMapper.__new__(DomainMapper)
         mapper.logger = None
+        mapper._host_schemes = {}
         mapper.client = AsyncMock()
         resp = MagicMock()
         resp.status_code = 200
@@ -392,6 +395,7 @@ class TestHomepageLinkExtraction:
 
         mapper = DomainMapper.__new__(DomainMapper)
         mapper.logger = None
+        mapper._host_schemes = {}
         mapper.client = AsyncMock()
         resp = MagicMock()
         resp.status_code = 200
@@ -404,3 +408,54 @@ class TestHomepageLinkExtraction:
         # Should include link tags
         assert any("/es/" in u for u in urls)
         assert any("/features" in u for u in urls)
+
+
+# ════════════════════════════════════════════════════════════════════════
+#  Host Scheme
+# ════════════════════════════════════════════════════════════════════════
+
+class TestHostScheme:
+    """A host is scanned on the scheme it answered on during validation."""
+
+    PAGES = {
+        "/": ("text/html", '<a href="/guide">Guide</a>'),
+        "/docs": ("text/html", "<title>Docs</title>"),
+        "/feed": (
+            "application/rss+xml",
+            "<rss><channel><item><link>/post-1</link></item></channel></rss>",
+        ),
+    }
+
+    async def _scan(self, tmp_path, source, schemes):
+        requested = []
+
+        def handler(request):
+            if request.url.scheme not in schemes:
+                raise httpx.ConnectError("refused", request=request)
+            requested.append(request.url)
+            if request.url.path not in self.PAGES:
+                return httpx.Response(404)
+            content_type, body = self.PAGES[request.url.path]
+            return httpx.Response(200, headers={"content-type": content_type}, text=body)
+
+        config = DomainMapperConfig(source=source, include_subdomains=False, extract_head=False)
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            async with DomainMapper(client=client, base_directory=tmp_path) as mapper:
+                results = await mapper.scan("example.com", config)
+        return {r["url"] for r in results}, requested
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("source, path", [
+        ("probe", "/docs"), ("feed", "/post-1"), ("homepage", "/guide"),
+    ])
+    async def test_http_only_host_is_scanned_over_http(self, tmp_path, source, path):
+        urls, requested = await self._scan(tmp_path, source, {"http"})
+        assert f"http://example.com{path}" in urls
+        # The soft-404 fingerprint reached the host too
+        assert any(u.path.startswith("/c4ai-probe-") for u in requested)
+
+    @pytest.mark.asyncio
+    async def test_https_is_preferred_when_both_answer(self, tmp_path):
+        urls, requested = await self._scan(tmp_path, "probe", {"http", "https"})
+        assert "https://example.com/docs" in urls
+        assert {u.scheme for u in requested} == {"https"}
