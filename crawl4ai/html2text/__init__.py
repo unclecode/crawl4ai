@@ -759,6 +759,9 @@ class HTML2Text(html.parser.HTMLParser):
                 if tag == "tr" and start:
                     self.td_count = 0
                 if tag == "tr" and not start:
+                    # Only a row with cells can define the header separator.
+                    if self.table_start and not self.td_count:
+                        return
                     if not self.pad_tables:
                         # Add trailing pipe for GFM compliance
                         self.o(" |")
