@@ -1260,6 +1260,12 @@ The Docker client supports the following parameters:
 
 Crucially, when sending configurations directly via JSON, they **must** follow the `{"type": "ClassName", "params": {...}}` structure for any non-primitive value (like config objects or strategies). Dictionaries must be wrapped as `{"type": "dict", "value": {...}}`.
 
+For the default paragraph splitter, omit `chunking_strategy` or set it to
+`{"type": "RegexChunking", "params": {}}` in `crawler_config.params`. The Python
+client sends this form for `CrawlerRunConfig(chunking_strategy=RegexChunking())`.
+The server rejects a `patterns` field, even for an empty list. Use the local
+Python library for custom patterns.
+
 *(Keep the detailed explanation of Configuration Structure, Basic Pattern, Simple vs Complex, Strategy Pattern, Complex Nested Example, Quick Grammar Overview, Important Rules, Pro Tip)*
 
 #### More Examples *(Ensure Schema example uses type/value wrapper)*

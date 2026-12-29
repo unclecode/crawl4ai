@@ -712,6 +712,10 @@ def to_serializable_dict(obj: Any, ignore_default_value : bool = False):
                 continue
 
             value = getattr(obj, name, param.default)
+            if name == "patterns" and isinstance(obj, RegexChunking):
+                # None selects the built-in pattern, while [] disables splitting.
+                # The server rejects any explicit patterns in untrusted requests.
+                param = param.replace(default=RegexChunking().patterns)
 
             # Only include if different from default, considering empty values
             if not (is_empty_value(value) and is_empty_value(param.default)):
