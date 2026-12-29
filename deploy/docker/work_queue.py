@@ -57,15 +57,20 @@ class WorkQueue:
         )
 
     async def stop(self) -> None:
-        for t in self._tasks:
-            t.cancel()
+        tasks = list(self._tasks)
         self._tasks = []
         self._q = None
+        for t in tasks:
+            t.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        self._counts.clear()
 
     async def _worker(self) -> None:
-        assert self._q is not None
+        q = self._q
+        assert q is not None
         while True:
-            principal, factory, ctx = await self._q.get()
+            principal, factory, ctx = await q.get()
             try:
                 # Run in the submitting request's context, not the worker's
                 # boot-time one, so per-request state such as the caller's
@@ -78,7 +83,7 @@ class WorkQueue:
                 logger.exception("background job failed")
             finally:
                 self._release(principal)
-                self._q.task_done()
+                q.task_done()
 
     def _release(self, principal: Optional[str]) -> None:
         if not principal:

@@ -232,6 +232,58 @@ class TestWorkQueue:
         finally:
             await q.stop()
 
+    async def test_stop_cancels_inflight_job_cleanly_and_resets_quota(self):
+        import asyncio
+        from work_queue import WorkQueue
+
+        loop = asyncio.get_running_loop()
+        unhandled = []
+        prev_handler = loop.get_exception_handler()
+        loop.set_exception_handler(lambda _loop, ctx: unhandled.append(ctx))
+
+        q = WorkQueue(maxsize=10, workers=1, per_principal=2)
+        started = asyncio.Event()
+        release = asyncio.Event()
+        job_cancelled = False
+
+        async def blocking_job():
+            nonlocal job_cancelled
+            started.set()
+            try:
+                await release.wait()
+            except asyncio.CancelledError:
+                job_cancelled = True
+                raise
+
+        async def queued_job():
+            pass
+
+        try:
+            await q.start()
+            q.submit(blocking_job, principal="alice")
+            q.submit(queued_job, principal="alice")
+            await asyncio.wait_for(started.wait(), timeout=2)
+
+            await q.stop()
+
+            assert job_cancelled is True
+            assert q._counts == {}
+            await asyncio.sleep(0)
+            assert unhandled == [], f"unexpected worker task errors on stop: {unhandled}"
+
+            await q.start()
+            done = asyncio.Event()
+
+            async def after_restart():
+                done.set()
+
+            q.submit(after_restart, principal="alice")
+            await asyncio.wait_for(done.wait(), timeout=2)
+        finally:
+            release.set()
+            await q.stop()
+            loop.set_exception_handler(prev_handler)
+
 
 class TestEnqueueMapping:
     def test_enqueue_maps_queue_full_to_503(self):
