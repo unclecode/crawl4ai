@@ -357,8 +357,8 @@ class HTML2Text(html.parser.HTMLParser):
                     parent_style = self.tag_stack[-1][2]
 
         if hn(tag):
-            # check if nh is inside of an 'a' tag (incorrect but found in the wild)
-            if self.astack:
+            # Anchors without an href and skipped links put None on the stack.
+            if self.astack and self.astack[-1] is not None:
                 if start:
                     self.inheader = True
                     # are inside link name, so only add '#' if it can appear before '['
