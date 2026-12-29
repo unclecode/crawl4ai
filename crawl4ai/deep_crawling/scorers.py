@@ -378,14 +378,13 @@ class FreshnessScorer(URLScorer):
             r'(?:/'  # Path separator
             r'|[-_])'  # or date separators
             r'((?:19|20)\d{2})'  # Year group (1900-2099)
-            r'(?:'  # Optional month/day group
-            r'(?:/|[-_])'  # Date separator  
-            r'(?:\d{2})'  # Month
-            r'(?:'  # Optional day
-            r'(?:/|[-_])'  # Date separator
-            r'(?:\d{2})'  # Day
-            r')?'  # Day is optional
-            r')?'  # Month/day group is optional
+            # The number must end here, or be a compact date: YYYYMM, or YYYYMMDD
+            # with anything after it (a time, a serial). Other longer numbers are
+            # IDs. This is a lookahead so that it does not consume the second year
+            # of a range like 2023-2024.
+            r'(?=(?!\d)'
+            r'|(?:0[1-9]|1[0-2])'  # Month
+            r'(?:(?!\d)|0[1-9]|[12]\d|3[01]))'  # End of number, or day
         )
 
     @lru_cache(maxsize=10000)
