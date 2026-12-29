@@ -4,6 +4,7 @@ import os
 import re
 import sys
 import time
+from itertools import groupby
 from pathlib import Path
 from typing import Optional, List
 import json
@@ -1103,39 +1104,15 @@ class AsyncWebCrawler:
         """
         config = config or CrawlerRunConfig()
 
-        # When deep_crawl_strategy is set, bypass the dispatcher and call
-        # arun() directly for each URL.  The DeepCrawlDecorator on arun()
-        # will invoke the strategy and return List[CrawlResult].  The
-        # dispatcher cannot handle that return type (it expects a single
-        # CrawlResult), so we must handle it here.
-        primary_cfg = config[0] if isinstance(config, list) else config
-        if getattr(primary_cfg, "deep_crawl_strategy", None):
-            if primary_cfg.stream:
-                async def _deep_crawl_stream():
-                    for url in urls:
-                        result = await self.arun(url, config=primary_cfg)
-                        if isinstance(result, list):
-                            for r in result:
-                                yield r
-                        else:
-                            async for r in result:
-                                yield r
-                return _deep_crawl_stream()
-            else:
-                all_results = []
-                for url in urls:
-                    result = await self.arun(url, config=primary_cfg)
-                    if isinstance(result, list):
-                        all_results.extend(result)
-                    else:
-                        all_results.append(result)
-                return all_results
-
-        if dispatcher is None:
-            primary_cfg = config[0] if isinstance(config, list) else config
-            mean_delay = getattr(primary_cfg, "mean_delay", 0.1)
-            max_range = getattr(primary_cfg, "max_range", 0.3)
-            max_session_permit = max(1, int(getattr(primary_cfg, "semaphore_count", 10) or 10))
+        primary_config = config[0] if isinstance(config, list) else config
+        stream = primary_config.stream
+        primary_deep = getattr(primary_config, "deep_crawl_strategy", None)
+        if dispatcher is None and (isinstance(config, list) or not primary_deep):
+            mean_delay = getattr(primary_config, "mean_delay", 0.1)
+            max_range = getattr(primary_config, "max_range", 0.3)
+            max_session_permit = max(
+                1, int(getattr(primary_config, "semaphore_count", 10) or 10)
+            )
             dispatcher = MemoryAdaptiveDispatcher(
                 max_session_permit=max_session_permit,
                 rate_limiter=RateLimiter(
@@ -1162,13 +1139,20 @@ class AsyncWebCrawler:
                 or task_result.result
             )
 
-        # Handle stream setting - use first config's stream setting if config is a list
-        if isinstance(config, list):
-            stream = config[0].stream if config else False
-            primary_config = config[0] if config else None
-        else:
-            stream = config.stream
-            primary_config = config
+        def crawl_groups():
+            # Leave ordinary batches to the dispatcher. With deep crawls, select
+            # once per seed and keep adjacent shallow seeds in a single batch.
+            if isinstance(config, list) and any(c.deep_crawl_strategy for c in config):
+                for selected, seeds in groupby(
+                    urls, key=lambda url: dispatcher.select_config(url, config)
+                ):
+                    if selected is not None and selected.deep_crawl_strategy:
+                        yield seeds, selected
+                    else:
+                        # An empty list preserves the dispatcher's no_config_match result.
+                        yield list(seeds), selected if selected is not None else []
+            else:
+                yield urls, config
 
         # Helper to release sticky session if auto_release is enabled
         async def maybe_release_session():
@@ -1185,25 +1169,39 @@ class AsyncWebCrawler:
                     params={"session_id": primary_config.proxy_session_id}
                 )
 
-        if stream:
-            async def result_transformer():
-                try:
-                    async for task_result in dispatcher.run_urls_stream(
-                        crawler=self, urls=urls, config=config
-                    ):
-                        yield transform_result(task_result)
-                finally:
-                    # Auto-release session after streaming completes
+        async def result_transformer():
+            try:
+                for seeds, selected in crawl_groups():
+                    if getattr(selected, "deep_crawl_strategy", None):
+                        # The dispatcher expects one result per URL. Deep crawls
+                        # return a list or stream according to the selected config.
+                        for url in seeds:
+                            results = await self.arun(url, config=selected)
+                            if isinstance(results, list):
+                                for result in results:
+                                    yield result
+                            elif selected.stream:
+                                async for result in results:
+                                    yield result
+                            else:
+                                yield results
+                    elif stream and hasattr(dispatcher, "run_urls_stream"):
+                        async for task_result in dispatcher.run_urls_stream(
+                            crawler=self, urls=seeds, config=selected
+                        ):
+                            yield transform_result(task_result)
+                    else:
+                        for task_result in await dispatcher.run_urls(
+                            crawler=self, urls=seeds, config=selected
+                        ):
+                            yield transform_result(task_result)
+            finally:
+                if not primary_deep:
                     await maybe_release_session()
 
+        if stream:
             return result_transformer()
-        else:
-            try:
-                _results = await dispatcher.run_urls(crawler=self, urls=urls, config=config)
-                return [transform_result(res) for res in _results]
-            finally:
-                # Auto-release session after batch completes
-                await maybe_release_session()
+        return [result async for result in result_transformer()]
 
     async def aseed_urls(
         self,
