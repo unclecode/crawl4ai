@@ -9,7 +9,7 @@ Features
 * Per-domain CDX result cache on disk (~/.crawl4ai/<index>_<domain>_<hash>.utf8.jsonl)
 * Optional HEAD-only liveness check
 * Optional partial <head> download + meta parsing
-* Global hits-per-second rate-limit via asyncio.Semaphore
+* Global hits-per-second rate-limit (page requests are evenly spaced)
 * Concurrency in the thousands — fine on a single event-loop
 """
 
@@ -313,6 +313,23 @@ def _parse_head(src: str) -> Dict[str, Any]:
 # ────────────────────────────────────────────────────────────────────────── class
 
 
+class _RateLimiter:
+    """Space calls to wait() so that at most hits_per_sec of them return per second."""
+
+    def __init__(self, hits_per_sec: float):
+        self._interval = 1.0 / hits_per_sec
+        self._next_slot = 0.0
+
+    async def wait(self) -> None:
+        # No await between reading and reserving the slot, so tasks on the same
+        # event loop cannot take the same one.
+        now = asyncio.get_running_loop().time()
+        slot = max(now, self._next_slot)
+        self._next_slot = slot + self._interval
+        if slot > now:
+            await asyncio.sleep(slot - now)
+
+
 class AsyncUrlSeeder:
     """
     Async version of UrlSeeder.
@@ -376,7 +393,7 @@ class AsyncUrlSeeder:
 
         # defer – grabbing the index inside an active loop blows up
         self.index_id: Optional[str] = None
-        self._rate_sem: Optional[asyncio.Semaphore] = None
+        self._rate_limiter: Optional[_RateLimiter] = None
 
         # ───────── cache dirs ─────────
         self.cache_root = Path(os.path.expanduser(
@@ -479,11 +496,11 @@ class AsyncUrlSeeder:
             if hits_per_sec <= 0:
                 self._log(
                     "warning", "hits_per_sec must be positive. Disabling rate limiting.", tag="URL_SEED")
-                self._rate_sem = None
+                self._rate_limiter = None
             else:
-                self._rate_sem = asyncio.Semaphore(hits_per_sec)
+                self._rate_limiter = _RateLimiter(hits_per_sec)
         else:
-            self._rate_sem = None  # Ensure it's None if no rate limiting
+            self._rate_limiter = None  # Ensure it's None if no rate limiting
 
         self._log("info", "Starting URL seeding for {domain} with source={source}",
                   params={"domain": domain, "source": source}, tag="URL_SEED")
@@ -564,15 +581,9 @@ class AsyncUrlSeeder:
                             break
                     break
 
-                if self._rate_sem:  # global QPS control
-                    async with self._rate_sem:
-                        await self._validate(url, res_list, live_check, extract_head,
-                                             head_timeout, verbose, query, score_threshold, scoring_method,
-                                             filter_nonsense)
-                else:
-                    await self._validate(url, res_list, live_check, extract_head,
-                                         head_timeout, verbose, query, score_threshold, scoring_method,
-                                         filter_nonsense)
+                await self._validate(url, res_list, live_check, extract_head,
+                                     head_timeout, verbose, query, score_threshold, scoring_method,
+                                     filter_nonsense)
                 queue.task_done()  # Mark task as done for queue.join() if ever used
 
         # launch
@@ -703,11 +714,11 @@ class AsyncUrlSeeder:
         if config.hits_per_sec:
             if config.hits_per_sec <= 0:
                 self._log("warning", "hits_per_sec must be positive. Disabling rate limiting.", tag="URL_SEED")
-                self._rate_sem = None
+                self._rate_limiter = None
             else:
-                self._rate_sem = asyncio.Semaphore(config.hits_per_sec)
+                self._rate_limiter = _RateLimiter(config.hits_per_sec)
         else:
-            self._rate_sem = None
+            self._rate_limiter = None
         
         # Use bounded queue to prevent memory issues with large URL lists
         queue_size = min(10000, max(1000, concurrency * 100))
@@ -1414,6 +1425,11 @@ class AsyncUrlSeeder:
             if cached:
                 res_list.append(cached)
                 return
+
+        # Only URLs that cause a request use up the rate limit, not cache hits,
+        # filtered URLs or plain listings.
+        if self._rate_limiter and (extract or live):
+            await self._rate_limiter.wait()
 
         if extract:
             self._log("debug", "Fetching head for {url}", params={
