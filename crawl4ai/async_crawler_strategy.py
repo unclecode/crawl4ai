@@ -25,6 +25,7 @@ from .ssl_certificate import SSLCertificate
 from .user_agent_generator import ValidUAGenerator, UAGen
 from .browser_manager import BrowserManager
 from .browser_adapter import BrowserAdapter, PlaywrightAdapter, UndetectedAdapter
+from .antibot_detector import is_self_solving_challenge
 
 import aiofiles
 import aiohttp
@@ -240,6 +241,61 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
             None
         """
         self.headers = headers
+
+    async def wait_for_challenge(self, page: Page, timeout_s: float):
+        """
+        Wait while the page is an anti-bot challenge that solves itself.
+
+        A Cloudflare JS challenge checks the browser for a few seconds and then
+        loads the real page in the same tab. Returning at the first load gives
+        the challenge page, and a retry only loads it again, so wait on the page
+        until the challenge is gone or timeout_s runs out.
+
+        Returns (cleared, response): cleared is True when a challenge was there
+        and went away, and response is the main-frame document response that
+        replaced it (None if none was seen). (False, None) when the page was no
+        challenge or it did not clear in time.
+        """
+        try:
+            html = await page.content()
+        except Error:
+            html = ""
+        if not is_self_solving_challenge(html):
+            return False, None
+
+        documents = []
+
+        def on_response(response):
+            if response.request.resource_type == "document" and response.frame == page.main_frame:
+                documents.append(response)
+
+        page.on("response", on_response)
+        loop = asyncio.get_running_loop()
+        start = loop.time()
+        try:
+            while loop.time() - start < timeout_s:
+                await asyncio.sleep(0.5)
+                try:
+                    html = await page.content()
+                except Error:
+                    continue  # the page is navigating
+                if not is_self_solving_challenge(html):
+                    with contextlib.suppress(Error):
+                        await page.wait_for_load_state("domcontentloaded", timeout=10000)
+                    self.logger.info(
+                        message="Anti-bot challenge cleared after {seconds:.1f}s",
+                        tag="ANTIBOT",
+                        params={"seconds": loop.time() - start},
+                    )
+                    return True, (documents[-1] if documents else None)
+            self.logger.warning(
+                message="Anti-bot challenge still there after {seconds:.0f}s",
+                tag="ANTIBOT",
+                params={"seconds": timeout_s},
+            )
+            return False, None
+        finally:
+            page.remove_listener("response", on_response)
 
     async def smart_wait(self, page: Page, wait_for: str, timeout: float = 30000):
         """
@@ -1049,6 +1105,23 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
                 await page.mouse.wheel(0, random.randint(200, 400))
 
             # --- Phase 2: Wait for page readiness ---
+
+            # Before wait_for: its selector only exists on the real page
+            if config.wait_for_challenge:
+                cleared, challenge_response = await self.wait_for_challenge(
+                    page, config.wait_for_challenge
+                )
+                if cleared:
+                    # The status of the challenge page (403 or 503) would mark
+                    # the real content as blocked.
+                    redirected_url = page.url
+                    if challenge_response is not None:
+                        status_code = challenge_response.status
+                        response_headers = challenge_response.headers
+                        redirected_status_code = challenge_response.status
+                    else:
+                        status_code = 200
+                        redirected_status_code = 200
 
             if config.wait_for:
                 try:
