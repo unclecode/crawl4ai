@@ -881,6 +881,13 @@ class PruningContentFilter(RelevantContentFilter):
             for child in children:
                 if in_sentence and child.name in self.inline_tags:
                     continue
+                # Table cells are kept whole once their row survives: scoring
+                # a short cell (e.g. <td><code>10</code></td>) on its own drops
+                # the element and shifts every following value one column
+                # left in the Markdown table. The table/row above the cells
+                # is still scored, so junk tables can still be pruned whole.
+                if child.name in ("td", "th"):
+                    continue
                 self._prune_tree(child)
 
     def _compute_composite_score(self, metrics, text_len, tag_len, link_text_len):
