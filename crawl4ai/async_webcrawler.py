@@ -698,12 +698,47 @@ class AsyncWebCrawler:
                             head_html = crawl_result.html[:head_end + 7]
                             crawl_result.head_fingerprint = compute_head_fingerprint(head_html)
 
+                    # Judge the FINAL response: status_code is the first
+                    # response of a redirect chain (302 -> 500 has status_code
+                    # 302); the final status is in redirected_status_code.
+                    final_status = (
+                        crawl_result.redirected_status_code
+                        if crawl_result.redirected_status_code is not None
+                        else crawl_result.status_code
+                    )
+
+                    # Avoid copying the whole page into the markdown string wrapper.
+                    raw_markdown = getattr(crawl_result._markdown, "raw_markdown", None)
+
                     # Log failure reason before COMPLETE so users can see why it failed.
                     if crawl_result and not crawl_result.success and crawl_result.error_message:
                         self.logger.error_status(
                             url=cache_context.display_url,
                             error=crawl_result.error_message,
                             tag="ERROR",
+                        )
+                    elif (
+                        crawl_result.success
+                        and cache_context.is_web_url
+                        and final_status in range(200, 300)
+                        and final_status not in (204, 205)
+                        and not _has_download
+                        and not _placeholder
+                        and not crawl_result._processing_failed
+                        and isinstance(raw_markdown, str)
+                        and (not raw_markdown or raw_markdown.isspace())
+                    ):
+                        self.logger.warning(
+                            message=(
+                                "Empty Markdown for {url} (HTTP {status}). "
+                                "If the page renders with JavaScript, try "
+                                "wait_until='load' or wait_for with a content selector."
+                            ),
+                            tag="WARNING",
+                            params={
+                                "url": url[:80].split("?", 1)[0],
+                                "status": final_status,
+                            },
                         )
 
                     self.logger.url_status(
@@ -715,14 +750,6 @@ class AsyncWebCrawler:
 
                     # Update cache if appropriate. A cached row is replayed as a
                     # success, so failed or incomplete processing stays out.
-                    # Judge the FINAL response: status_code is the first
-                    # response of a redirect chain (302 -> 500 has status_code
-                    # 302); the final status is in redirected_status_code.
-                    final_status = (
-                        crawl_result.redirected_status_code
-                        if crawl_result.redirected_status_code is not None
-                        else crawl_result.status_code
-                    )
                     if (
                         cache_context.should_write()
                         and not bool(cached_result)
