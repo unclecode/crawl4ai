@@ -325,16 +325,30 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
         wrapper_js = f"""
         async () => {{
             const userFunction = {user_wait_function};
-            const startTime = Date.now();
             try {{
-                while (true) {{
-                    if (await userFunction()) {{
-                        return true;
-                    }}
-                    if (Date.now() - startTime > {timeout}) {{
-                        return false;  // Return false instead of throwing
-                    }}
-                    await new Promise(resolve => setTimeout(resolve, 100));
+                const interval = 100;
+                const timeoutMs = {timeout};
+                const deadline = performance.now() + timeoutMs;
+                // A condition can return a promise that never settles. Share one
+                // deadline across all attempts, including the time spent awaiting it.
+                let timer;
+                const expired = new Promise(resolve => {{
+                    timer = setTimeout(() => resolve(false), timeoutMs);
+                }});
+                try {{
+                    do {{
+                        if (await Promise.race([userFunction(), expired])) {{
+                            // A busy page can settle the condition before a due timer runs.
+                            return timeoutMs === 0 || performance.now() < deadline;
+                        }}
+                        if (performance.now() + interval >= deadline) {{
+                            return await expired;
+                        }}
+                        await new Promise(resolve => setTimeout(resolve, interval));
+                    }} while (performance.now() < deadline);
+                    return false;
+                }} finally {{
+                    clearTimeout(timer);
                 }}
             }} catch (error) {{
                 throw new Error(`Error evaluating condition: ${{error.message}}`);
