@@ -22,6 +22,35 @@ def _table_lines(result: str) -> list[str]:
     return [line.strip() for line in result.split('\n') if '|' in line]
 
 
+@pytest.mark.parametrize("pad_tables", [False, True])
+@pytest.mark.parametrize(
+    "header, expected",
+    [
+        ("<th>Plan</th><th>Cost</th>", ["Plan", "Cost"]),
+        ("<td></td><td>Cost</td>", ["", "Cost"]),
+    ],
+    ids=["th", "td-with-empty-cell"],
+)
+def test_skip_leading_rows_without_cells(pad_tables, header, expected):
+    html = (
+        "<table><tr></tr><tr> \n </tr>"
+        f"<tr>{header}</tr>"
+        "<tr><td>Basic</td><td>$10</td></tr></table>"
+    )
+    h = HTML2Text(bodywidth=0)
+    h.pad_tables = pad_tables
+
+    rows = [
+        [cell.strip() for cell in line[1:-1].split("|")]
+        for line in _table_lines(h.handle(html))
+    ]
+    assert len(rows) == 3
+    assert rows[0] == expected
+    assert len(rows[1]) == 2
+    assert all(len(cell) >= 3 and set(cell) == {"-"} for cell in rows[1])
+    assert rows[2] == ["Basic", "$10"]
+
+
 class TestTableGFMCompliance:
     """Test suite for GFM-compliant table generation (pad_tables=False)."""
 
