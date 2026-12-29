@@ -9,7 +9,7 @@ from base64 import b64encode
 
 import logging
 from typing import Optional, AsyncGenerator
-from urllib.parse import unquote
+from urllib.parse import unquote, urlparse
 from fastapi import HTTPException, Request, status
 from fastapi.background import BackgroundTasks
 from fastapi.responses import JSONResponse
@@ -397,16 +397,32 @@ async def handle_markdown_request(
         from egress_broker import enforce_egress
         enforce_egress(browser_cfg)
         crawler = await get_crawler(browser_cfg)
-        result = await crawler.arun(
-            url=decoded_url,
-            config=CrawlerRunConfig(
-                markdown_generator=md_generator,
-                scraping_strategy=LXMLWebScrapingStrategy(),
-                cache_mode=cache_mode
-            )
+        run_config = CrawlerRunConfig(
+            markdown_generator=md_generator,
+            scraping_strategy=LXMLWebScrapingStrategy(),
+            cache_mode=cache_mode,
         )
-
+        result = await crawler.arun(url=decoded_url, config=run_config)
         _raise_for_crawl_failure(result)
+
+        # The URL cache doesn't distinguish filters or BM25 queries. Reapply
+        # local filters to the saved HTML without fetching or calling an LLM.
+        if (
+            filter_type in (FilterType.FIT, FilterType.BM25)
+            and result.cache_status in ("hit", "hit_validated", "hit_fallback")
+            and result.html
+        ):
+            result = await crawler.aprocess_html(
+                url=decoded_url,
+                html=result.html,
+                extracted_content=None,
+                config=run_config,
+                screenshot_data=None,
+                pdf_data=None,
+                verbose=run_config.verbose,
+                redirected_url=result.redirected_url or decoded_url,
+                original_scheme=urlparse(decoded_url).scheme,
+            )
 
         return (result.markdown.raw_markdown
                if filter_type == FilterType.RAW
