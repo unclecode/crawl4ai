@@ -545,11 +545,21 @@ class BM25ContentFilter(RelevantContentFilter):
         raw_query = _tokenize_bm25_text(query)
 
         if self.use_stemming:
+            # Snowball stemming is pure Python and most of BM25's time; a page
+            # repeats the same words many times, so stem each word once per call.
+            stems = {}
+
+            def stem(token):
+                stemmed = stems.get(token)
+                if stemmed is None:
+                    stemmed = stems[token] = self.stemmer.stemWord(token)
+                return stemmed
+
             tokenized_corpus = [
                 _clean_bm25_tokens(
                     [
                         (
-                            self.stemmer.stemWord(token) if not is_cjk else token,
+                            stem(token) if not is_cjk else token,
                             is_cjk,
                         )
                         for token, is_cjk in doc
@@ -559,7 +569,7 @@ class BM25ContentFilter(RelevantContentFilter):
             ]
             tokenized_query = _clean_bm25_tokens(
                 [
-                    (self.stemmer.stemWord(token) if not is_cjk else token, is_cjk)
+                    (stem(token) if not is_cjk else token, is_cjk)
                     for token, is_cjk in raw_query
                 ]
             )
@@ -871,6 +881,13 @@ class PruningContentFilter(RelevantContentFilter):
             for child in children:
                 if in_sentence and child.name in self.inline_tags:
                     continue
+                # Table cells are kept whole once their row survives: scoring
+                # a short cell (e.g. <td><code>10</code></td>) on its own drops
+                # the element and shifts every following value one column
+                # left in the Markdown table. The table/row above the cells
+                # is still scored, so junk tables can still be pruned whole.
+                if child.name in ("td", "th"):
+                    continue
                 self._prune_tree(child)
 
     def _compute_composite_score(self, metrics, text_len, tag_len, link_text_len):
@@ -1012,11 +1029,12 @@ class LLMContentFilter(RelevantContentFilter):
     
     def __setattr__(self, name, value):
         """Handle attribute setting."""
-        # TODO: Planning to set properties dynamically based on the __init__ signature
-        sig = inspect.signature(self.__init__)
-        all_params = sig.parameters  # Dictionary of parameter names and their details
-
-        if name in self._UNWANTED_PROPS and value is not all_params[name].default:
+        # Runs on every attribute set: read the __init__ signature (slow) only
+        # for the deprecated names that need its defaults.
+        if (
+            name in self._UNWANTED_PROPS
+            and value is not inspect.signature(self.__init__).parameters[name].default
+        ):
             raise AttributeError(f"Setting '{name}' is deprecated. {self._UNWANTED_PROPS[name]}")
         
         super().__setattr__(name, value)  

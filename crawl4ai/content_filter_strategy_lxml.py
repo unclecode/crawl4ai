@@ -200,6 +200,13 @@ class PruningContentFilterLXML(PruningContentFilter):
                     continue
                 if in_sentence and child.tag in self.inline_tags:
                     continue
+                # Table cells are kept whole once their row survives: scoring
+                # a short cell (e.g. <td><code>10</code></td>) on its own drops
+                # the element and shifts every following value one column
+                # left in the Markdown table. The table/row above the cells
+                # is still scored, so junk tables can still be pruned whole.
+                if child.tag in ("td", "th"):
+                    continue
                 child_metrics = metrics.get(child)
                 if child_metrics is None or self._should_remove(child, child_metrics, metrics):
                     child.drop_tree()  # removes subtree, preserves following text

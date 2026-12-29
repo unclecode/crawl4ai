@@ -181,6 +181,37 @@ class TestPruningEquivalence:
 
 
 # --------------------------------------------------------------------------- #
+# Regression: pruning a short table cell must not shift columns (#2849)
+# --------------------------------------------------------------------------- #
+TABLE_HTML = """<html><body><main>
+<p>These options control how the crawler scrolls a page before it reads the content.</p>
+<table>
+<tr><th>Parameter</th><th>Type</th><th>Default</th><th>Description</th></tr>
+<tr><td><code>scroll_count</code></td><td><code>int</code></td>
+<td><code>10</code></td><td>Maximum number of scrolls to perform</td></tr>
+</table></main></body></html>"""
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")  # exercises the deprecated bs4 filter too
+@pytest.mark.parametrize("cls", [PruningContentFilterLXML, PruningContentFilter])
+def test_short_table_cell_is_not_pruned(cls):
+    blocks = cls(
+        threshold=0.48, threshold_type="fixed", min_word_threshold=0
+    ).filter_content(TABLE_HTML)
+    soup = BeautifulSoup("".join(blocks), "lxml")
+    rows = soup.find_all("tr")
+    assert len(rows) == 2
+    # Every row keeps all four cells, so values stay under their own header.
+    assert [len(row.find_all(["th", "td"])) for row in rows] == [4, 4]
+    assert [c.get_text(strip=True) for c in rows[1].find_all("td")] == [
+        "scroll_count",
+        "int",
+        "10",
+        "Maximum number of scrolls to perform",
+    ]
+
+
+# --------------------------------------------------------------------------- #
 # Performance: new must be substantially faster on a non-trivial page
 # --------------------------------------------------------------------------- #
 @pytest.mark.filterwarnings("ignore::DeprecationWarning")  # compares against the deprecated bs4 filter
