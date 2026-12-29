@@ -180,11 +180,6 @@ class WebhookDeliveryService:
                     return resp.status
         raise _WebhookBlocked("too many webhook redirects")
 
-        logger.error(
-            f"Webhook delivery failed after {self.max_attempts} attempts to {webhook_url}"
-        )
-        return False
-
     async def notify_job_completion(
         self,
         task_id: str,
