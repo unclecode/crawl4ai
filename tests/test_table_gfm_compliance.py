@@ -193,6 +193,86 @@ class TestTableGFMCompliance:
         assert table_lines[0].startswith('|'), f"Header not starting with pipe: {repr(table_lines[0])}"
 
 
+class TestBlocksInCells:
+    """A line break inside a cell ends the row, and with it the table."""
+
+    @staticmethod
+    def _convert(html, **options):
+        h = HTML2Text(bodywidth=0)
+        h.update_params(**options)
+        return h.handle(html)
+
+    @pytest.mark.parametrize(
+        "cell, expected",
+        [
+            ("<ul><li>x</li><li>y</li></ul>", "* x * y"),
+            ("<ol><li>x</li><li>y</li></ol>", "1. x 2. y"),
+            ("<p>See</p><ul><li>x<ul><li>y</li></ul></li></ul>", "See * x * y"),
+            ("<h4>x</h4>y", "#### x y"),
+            ("<blockquote>x</blockquote>y", "> x y"),
+            ("<dl><dt>x</dt><dd>y</dd></dl>", "x y"),
+            ("x<hr>y", "x * * * y"),
+        ],
+        ids=["ul", "ol", "nested-list", "heading", "blockquote", "dl", "hr"],
+    )
+    @pytest.mark.parametrize("single_line_break", [False, True])
+    def test_row_stays_on_one_line(self, cell, expected, single_line_break):
+        html = (
+            "<table><tr><th>A</th><th>B</th></tr>"
+            f"<tr><td>{cell}</td><td>2</td></tr><tr><td>3</td><td>4</td></tr></table>"
+        )
+        result = self._convert(html, single_line_break=single_line_break)
+
+        rows = [
+            [" ".join(c.split()) for c in line.strip().strip("|").split("|")]
+            for line in result.strip().splitlines()
+        ]
+        assert rows == [["A", "B"], ["---", "---"], [expected, "2"], ["3", "4"]]
+
+    def test_blocks_in_header_cells(self):
+        html = (
+            "<table><tr><td></td><th><h3>Free</h3></th><th><h3>Pro</h3></th></tr>"
+            "<tr><th>Seats</th><td>1</td><td>5</td></tr></table>"
+        )
+        lines = self._convert(html).strip().splitlines()
+
+        assert len(lines) == 3, lines
+        assert all(line.strip().startswith("|") for line in lines), lines
+
+    def test_table_without_header_cells_keeps_its_lines(self):
+        """Page layout tables have no <th>; their lists stay lists."""
+        html = "<table><tr><td><h2>News</h2><ul><li>x</li><li>y</li></ul></td></tr></table>"
+        lines = self._convert(html, single_line_break=True).splitlines()
+
+        assert "## News" in lines
+        assert "  * x" in lines
+        assert "  * y" in lines
+
+    def test_code_block_and_nested_table_keep_their_lines(self):
+        html = (
+            "<table><tr><th>A</th><th>B</th></tr>"
+            "<tr><td><pre>one\ntwo</pre></td><td><ul><li>x</li></ul></td></tr>"
+            "<tr><td><table><tr><td>in</td></tr></table></td><td>2</td></tr>"
+            "<tr><td><ul><li>y</li></ul></td><td>4</td></tr></table>"
+        )
+        lines = [" ".join(line.split()) for line in self._convert(html).splitlines()]
+
+        assert "one" in lines
+        assert "two" in lines
+        assert "| in |" in lines
+        assert "| * y | 4 |" in lines
+
+    def test_list_after_table_is_a_list(self):
+        html = (
+            "<table><tr><th>A</th></tr><tr><td><ul><li>x</li></ul></td></tr></table>"
+            "<ul><li>one</li><li>two</li></ul>"
+        )
+        lines = self._convert(html).splitlines()
+
+        assert "  * one" in lines
+        assert "  * two" in lines
+
+
 class TestPadTablesUnchanged:
     """Verify pad_tables=True behavior is unchanged from upstream."""
 

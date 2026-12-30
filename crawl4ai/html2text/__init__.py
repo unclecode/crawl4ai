@@ -57,6 +57,10 @@ class HTML2Text(html.parser.HTMLParser):
         self.split_next_td = False
         self.td_count = 0
         self.table_start = False
+        # One entry per open table: whether a <th> was seen in it
+        self.table_has_header: List[bool] = []
+        # A <pre> or a nested table already split the current row over lines
+        self.row_broken = False
         self.unicode_snob = config.UNICODE_SNOB  # covered in cli
 
         self.escape_snob = config.ESCAPE_SNOB  # covered in cli
@@ -156,6 +160,7 @@ class HTML2Text(html.parser.HTMLParser):
 
     def handle(self, data: str) -> str:
         self.start = True
+        self.table_has_header = []
         self.feed(data)
         self.feed("")
         markdown = self.optwrap(self.finish())
@@ -626,7 +631,10 @@ class HTML2Text(html.parser.HTMLParser):
                             self.a.append(a_props)
                         self.o("[" + str(a_props.count) + "]")
 
-        if tag == "dl" and start:
+        if tag in ["dl", "dt", "dd"] and self.one_line_cell:
+            self.cell_gap()
+
+        elif tag == "dl" and start:
             self.p()  # Add paragraph break before list starts
             self.p_p = 0  # Reset paragraph state
         
@@ -658,7 +666,9 @@ class HTML2Text(html.parser.HTMLParser):
             else:
                 if self.list:
                     self.list.pop()
-                    if not self.google_doc and not self.list:
+                    if self.one_line_cell:
+                        self.cell_gap()
+                    elif not self.google_doc and not self.list:
                         self.o("\n")
             self.lastWasList = True
         else:
@@ -671,7 +681,9 @@ class HTML2Text(html.parser.HTMLParser):
                     li = self.list[-1]
                 else:
                     li = ListElement("ul", 0)
-                if self.google_doc:
+                if self.one_line_cell:
+                    pass  # no line start to indent
+                elif self.google_doc:
                     self.o("  " * self.google_nest_count(tag_style))
                 else:
                     # Indent two spaces per list, except use three spaces for an
@@ -728,7 +740,12 @@ class HTML2Text(html.parser.HTMLParser):
 
             else:
                 if tag == "table":
+                    nested_in_row = self.one_line_cell
+                    self.row_broken = True
+                    if nested_in_row:
+                        self.pbr()
                     if start:
+                        self.table_has_header.append(False)
                         self.table_start = True
                         if self.pad_tables:
                             self.o("<" + config.TABLE_MARKER_FOR_PAD + ">")
@@ -737,6 +754,8 @@ class HTML2Text(html.parser.HTMLParser):
                             # Ensure table starts on its own line (GFM requirement)
                             self.soft_br()
                     else:
+                        if self.table_has_header:
+                            self.table_has_header.pop()
                         if self.pad_tables:
                             # add break in case the table is empty or its 1 row table
                             self.soft_br()
@@ -755,9 +774,12 @@ class HTML2Text(html.parser.HTMLParser):
                         else:
                             self.o("| ")
                     self.split_next_td = True
+                    if tag == "th" and self.table_has_header:
+                        self.table_has_header[-1] = True
 
                 if tag == "tr" and start:
                     self.td_count = 0
+                    self.row_broken = False
                 if tag == "tr" and not start:
                     if not self.pad_tables:
                         # Add trailing pipe for GFM compliance
@@ -777,6 +799,7 @@ class HTML2Text(html.parser.HTMLParser):
                     self.td_count += 1
 
         if tag == "pre":
+            self.row_broken = True  # code keeps its lines
             if start:
                 self.startpre = True
                 self.pre = True
@@ -792,19 +815,45 @@ class HTML2Text(html.parser.HTMLParser):
             else:
                 self.o("</{}>".format(tag))
 
+    @property
+    def one_line_cell(self) -> bool:
+        """
+        Whether we are in a table cell that has to stay on the line of its row.
+
+        Tables without a <th> are often page layout, where the lines of a cell
+        matter more than the row.
+        """
+        return (
+            self.split_next_td
+            and not self.row_broken
+            and any(self.table_has_header[-1:])
+        )
+
+    def cell_gap(self) -> None:
+        "Separate blocks in a table cell by a space: a line break ends the row"
+        if not (self.outtextlist and self.outtextlist[-1].endswith(" ")):
+            self.space = True
+
     # TODO: Add docstring for these one letter functions
     def pbr(self) -> None:
         "Pretty print has a line break"
-        if self.p_p == 0:
+        if self.one_line_cell:
+            self.cell_gap()
+        elif self.p_p == 0:
             self.p_p = 1
 
     def p(self) -> None:
         "Set pretty print to 1 or 2 lines"
-        self.p_p = 1 if self.single_line_break else 2
+        if self.one_line_cell:
+            self.cell_gap()
+        else:
+            self.p_p = 1 if self.single_line_break else 2
 
     def soft_br(self) -> None:
         "Soft breaks"
         self.pbr()
+        if self.one_line_cell:
+            return
         self.br_toggle = "  "
 
     def o(
@@ -1184,6 +1233,7 @@ class CustomHTML2Text(HTML2Text):
 
         # Handle pre tags
         if tag == "pre":
+            self.row_broken = True  # code keeps its lines
             if start:
                 lang = attrs.get("data-language", "")
                 self.o(f"\n```{lang}\n")  # Markdown code block start
