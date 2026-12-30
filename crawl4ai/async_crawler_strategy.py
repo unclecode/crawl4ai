@@ -1117,6 +1117,7 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
 
             # --- Phase 5: HTML capture ---
 
+            css_selector_applied = False
             if config.flatten_shadow_dom:
                 # Use JS to serialize the full DOM including shadow roots
                 flatten_js = load_js_script("flatten_shadow_dom")
@@ -1129,26 +1130,32 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
                     )
                     html = await page.content()
             elif config.css_selector:
+                # Passed as an argument, never pasted into the script: a '"' in
+                # the selector used to end the string literal and run the rest
+                # as JavaScript.
+                select_js = """(sel) => Array.from(document.querySelectorAll(sel))
+                    .map(el => el.outerHTML)
+                    .join('')"""
                 try:
-                    selectors = [s.strip() for s in config.css_selector.split(',')]
-                    html_parts = []
-
-                    for selector in selectors:
-                        try:
-                            # Passed as an argument, never pasted into the
-                            # script: a '"' in the selector used to end the
-                            # string literal and run the rest as JavaScript.
-                            content = await self.adapter.evaluate(page,
-                                """(sel) => Array.from(document.querySelectorAll(sel))
-                                    .map(el => el.outerHTML)
-                                    .join('')""",
-                                selector,
-                            )
-                            html_parts.append(content)
-                        except Error as e:
-                            print(f"Warning: Could not get content for selector '{selector}': {str(e)}")
+                    try:
+                        # The whole selector at once: matches come in page order,
+                        # and the comma in ":is(h2, p)" does not separate anything.
+                        html_parts = [
+                            await self.adapter.evaluate(page, select_js, config.css_selector)
+                        ]
+                    except Error:
+                        # One invalid selector in a list must not lose the others
+                        html_parts = []
+                        for selector in [s.strip() for s in config.css_selector.split(',')]:
+                            try:
+                                html_parts.append(
+                                    await self.adapter.evaluate(page, select_js, selector)
+                                )
+                            except Error as e:
+                                print(f"Warning: Could not get content for selector '{selector}': {str(e)}")
 
                     html = f"<div class='crawl4ai-result'>\n" + "\n".join(html_parts) + "\n</div>"
+                    css_selector_applied = True
                 except Error as e:
                     raise RuntimeError(f"Failed to extract HTML content: {str(e)}")
             else:
@@ -1239,6 +1246,7 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
                 downloaded_files=downloaded_files or None,
                 redirected_url=redirected_url,
                 redirected_status_code=redirected_status_code,
+                css_selector_applied=css_selector_applied,
                 # Include captured data if enabled
                 network_requests=captured_requests if config.capture_network_requests else None,
                 console_messages=captured_console if config.capture_console_messages else None,
