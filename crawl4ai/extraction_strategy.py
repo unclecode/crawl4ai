@@ -2620,7 +2620,8 @@ class RegexExtractionStrategy(ExtractionStrategy):
         "uuid":            r"[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
         # Money / numbers
         "currency":        r"(?:USD|EUR|RM|\$|€|£)\s?\d+(?:[.,]\d{2})?",
-        "percentage":      r"\d+(?:\.\d+)?%",
+        # Keep the sign, but don't read the hyphen in 10-15%, 10%-15% or sub-3% as a minus.
+        "percentage":      r"(?:(?<![\w%])[+\u2212-])?\d+(?:\.\d+)?%",
         "number":          r"\b\d{1,3}(?:[,.\s]\d{3})*(?:\.\d+)?\b",
         # Dates / Times
         "date_iso":        r"\d{4}-\d{2}-\d{2}",
