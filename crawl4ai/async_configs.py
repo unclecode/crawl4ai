@@ -1329,6 +1329,8 @@ class BrowserConfig:
             "browser_mode": self.browser_mode,
             "use_managed_browser": self.use_managed_browser,
             "cdp_url": self.cdp_url,
+            "cdp_close_delay": self.cdp_close_delay,
+            "cache_cdp_connection": self.cache_cdp_connection,
             "browser_context_id": self.browser_context_id,
             "target_id": self.target_id,
             "cdp_cleanup_on_close": self.cdp_cleanup_on_close,
