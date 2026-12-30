@@ -29,6 +29,7 @@ import asyncio
 from lxml import etree, html as lhtml
 import sqlite3
 import hashlib
+import ipaddress
 
 from urllib.robotparser import RobotFileParser
 import aiohttp
@@ -2600,6 +2601,24 @@ def quick_extract_links(html: str, base_url: str) -> Dict[str, List[Dict[str, st
     return {"internal": internal, "external": external}
 
 
+def _ip_address_host(netloc: str) -> Optional[str]:
+    """
+    Return the IP address a netloc points at, or None if its host is a name.
+
+    The port is dropped, and IPv6 addresses keep their brackets, as in a URL.
+    """
+    host = netloc.rpartition("@")[2]
+    if host.startswith("["):
+        host = host[1:].partition("]")[0]
+    else:
+        host = host.partition(":")[0]
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return None
+    return f"[{address}]" if address.version == 6 else str(address)
+
+
 def get_base_domain(url: str) -> str:
     """
     Extract the base domain from a given URL, handling common edge cases.
@@ -2620,6 +2639,11 @@ def get_base_domain(url: str) -> str:
         domain = urlparse(url).netloc.lower()
         if not domain:
             return ""
+
+        # An IP address has no parent domain, so all of it identifies the site
+        ip_address = _ip_address_host(domain)
+        if ip_address:
+            return ip_address
 
         # Remove port if present
         domain = domain.split(":")[0]
@@ -2674,6 +2698,11 @@ def is_external_url(url: str, base_domain: str) -> bool:
         parsed = urlparse(url)
         if not parsed.netloc:  # Relative URL
             return False
+
+        # An IP address is only internal to itself
+        ip_address = _ip_address_host(parsed.netloc)
+        if ip_address and base_domain:
+            return ip_address != _ip_address_host(base_domain)
 
         # Strip port and 'www.' from both domains for comparison
         url_domain = parsed.netloc.lower().split(":")[0].replace("www.", "")
