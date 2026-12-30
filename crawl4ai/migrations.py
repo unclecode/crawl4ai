@@ -1,5 +1,6 @@
 import os
 import asyncio
+import re
 from pathlib import Path
 import aiosqlite
 from typing import Optional
@@ -46,6 +47,15 @@ class DatabaseMigration:
     async def _store_content(self, content: str, content_type: str) -> str:
         if not content:
             return ""
+
+        # Already migrated: the column holds the xxh64 hash of a content
+        # file that exists. The migration runs again on every version
+        # upgrade, and hashing the hash would replace the cached page
+        # with the hash string itself.
+        if re.fullmatch(r"[0-9a-f]{16}", content) and os.path.exists(
+            os.path.join(self.content_paths[content_type], content)
+        ):
+            return content
 
         content_hash = self._generate_content_hash(content)
         file_path = os.path.join(self.content_paths[content_type], content_hash)
@@ -162,7 +172,13 @@ async def backup_database(db_path: str) -> str:
 async def run_migration(db_path: Optional[str] = None):
     """Run database migration"""
     if db_path is None:
-        db_path = os.path.join(Path.home(), ".crawl4ai", "crawl4ai.db")
+        # Same base directory AsyncDatabaseManager and VersionManager use,
+        # so an upgrade migrates the database the crawler actually opens.
+        db_path = os.path.join(
+            os.getenv("CRAWL4_AI_BASE_DIRECTORY", Path.home()),
+            ".crawl4ai",
+            "crawl4ai.db",
+        )
 
     if not os.path.exists(db_path):
         logger.info("No existing database found. Skipping migration.", tag="INIT")
