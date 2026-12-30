@@ -517,6 +517,7 @@ class AsyncWebCrawler:
                                     is_raw_html=True if url.startswith("raw:") else False,
                                     redirected_url=async_response.redirected_url,
                                     original_scheme=urlparse(url).scheme,
+                                    css_selector_applied=async_response.css_selector_applied,
                                     **kwargs,
                                 )
 

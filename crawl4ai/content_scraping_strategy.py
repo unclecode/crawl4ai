@@ -797,7 +797,12 @@ class LXMLWebScrapingStrategy(ContentScrapingStrategy):
             content_element = None
             if css_selector:
                 try:
-                    selected = body.cssselect(css_selector)
+                    if kwargs.get("css_selector_applied"):
+                        # The browser already kept only the matches. Without their
+                        # ancestors, ".post p" would not match again, so take all.
+                        selected = body.xpath("./body/*")
+                    else:
+                        selected = body.cssselect(css_selector)
                     if selected:
                         content_element = lhtml.Element("div")
                         content_element.extend(copy.deepcopy(selected))
