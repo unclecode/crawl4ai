@@ -395,7 +395,7 @@ class HTML2Text(html.parser.HTMLParser):
 
         if tag == "br" and start:
             if self.blockquote > 0:
-                self.o("  \n> ")
+                self.o(f"  \n{'>' * self.blockquote} ")
             else:
                 self.o("  \n")
 
