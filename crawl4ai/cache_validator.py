@@ -13,6 +13,8 @@ Validation Strategy:
 5. Otherwise → cache is STALE, need full recrawl
 """
 
+import codecs
+
 import httpx
 from dataclasses import dataclass
 from typing import Optional, Tuple
@@ -248,7 +250,15 @@ class CacheValidator:
                     if total_bytes >= max_bytes:
                         break
 
-                html = content.decode('utf-8', errors='replace')
+                # Decode with the charset the server declared, not always
+                # UTF-8: Latin-1 bytes decoded as UTF-8 become U+FFFD, so
+                # different titles fingerprint identically (#2651).
+                charset = response.charset_encoding or "utf-8"
+                try:
+                    codecs.lookup(charset)
+                except (LookupError, ValueError):
+                    charset = "utf-8"
+                html = content.decode(charset, errors='replace')
 
                 # Extract just the head section
                 head_end = html.lower().find('</head>')
