@@ -2404,8 +2404,10 @@ def normalize_url(
     # ── query ──
     query = parsed.query
     if query:
-        # explode, mutate, then rebuild
-        params = [(k, v) for k, v in parse_qsl(query, keep_blank_values=True)]
+        # explode, mutate, then rebuild. surrogateescape carries %XX bytes that
+        # are not UTF-8 (GBK, Shift_JIS, Windows-1251...) through unchanged.
+        params = [(k, v) for k, v in parse_qsl(
+            query, keep_blank_values=True, errors='surrogateescape')]
 
         if drop_query_tracking:
             default_tracking = {
@@ -2419,7 +2421,7 @@ def normalize_url(
         if sort_query:
             params.sort(key=lambda kv: kv[0])
 
-        query = urlencode(params, doseq=True) if params else ''
+        query = urlencode(params, doseq=True, errors='surrogateescape') if params else ''
 
     # ── fragment ──
     fragment = parsed.fragment if keep_fragment else ''
@@ -2471,8 +2473,9 @@ def normalize_url_for_deep_crawl(href, base_url, preserve_https=False, original_
     # Normalize query parameters if needed
     query = parsed.query
     if query:
-        # Parse query parameters
-        params = parse_qs(query)
+        # Parse query parameters. surrogateescape carries %XX bytes that are
+        # not UTF-8 (GBK, Shift_JIS, Windows-1251...) through unchanged.
+        params = parse_qs(query, errors='surrogateescape')
         
         # Remove tracking parameters (example - customize as needed)
         tracking_params = ['utm_source', 'utm_medium', 'utm_campaign', 'ref', 'fbclid']
@@ -2481,7 +2484,7 @@ def normalize_url_for_deep_crawl(href, base_url, preserve_https=False, original_
                 del params[param]
                 
         # Rebuild query string, sorted for consistency
-        query = urlencode(params, doseq=True) if params else ''
+        query = urlencode(params, doseq=True, errors='surrogateescape') if params else ''
     
     # Build normalized URL
     normalized = urlunparse((
