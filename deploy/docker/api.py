@@ -346,7 +346,9 @@ async def handle_markdown_request(
     config: Optional[dict] = None,
     provider: Optional[str] = None,
     temperature: Optional[float] = None,
-    base_url: Optional[str] = None
+    base_url: Optional[str] = None,
+    wait_until: str = "domcontentloaded",
+    delay_before_return_html: float = 0.1
 ) -> str:
     """Handle markdown generation requests."""
     crawler = None
@@ -402,7 +404,9 @@ async def handle_markdown_request(
             config=CrawlerRunConfig(
                 markdown_generator=md_generator,
                 scraping_strategy=LXMLWebScrapingStrategy(),
-                cache_mode=cache_mode
+                cache_mode=cache_mode,
+                wait_until=wait_until,
+                delay_before_return_html=delay_before_return_html
             )
         )
 
