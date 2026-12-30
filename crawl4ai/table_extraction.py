@@ -141,73 +141,142 @@ class DefaultTableExtraction(TableExtractionStrategy):
         Returns:
             True if the table scores above the threshold, False otherwise
         """
+        if len(table) == 0:
+            return False
+
+        has_thead = False
+        has_tbody = False
+        has_th = False
+        has_first_row_th = False
+        has_nested_table = False
+        has_caption = False
+        total_tags = 0
+        total_text = 0
+        col_counts: List[int] = []
+        tr_stack: List[int] = []
+
+        # Single iterative pass over the table instead of 8+ full-subtree XPath
+        # queries plus two per-row `.//td|.//th` XPaths. A plain element stack
+        # (with None marking exit from a <tr>) preserves exact document order
+        # for col_counts, avoids recursion limits, and matches XPath `.//tr[1]/th`
+        # (first <tr> child of any parent inside table).
+        for ch in table:
+            if ch.tag == "tr":
+                for cell in ch:
+                    if cell.tag == "th":
+                        has_first_row_th = True
+                        break
+                break
+
+        stack: List[Optional[etree.Element]] = list(reversed(table))
+
+        while stack:
+            el = stack.pop()
+            if el is None:
+                tr_stack.pop()
+                continue
+
+            total_tags += 1
+            tag = el.tag
+
+            if tag == "td" or tag == "th":
+                if tag == "th":
+                    has_th = True
+                if tr_stack:
+                    if len(el) == 0:
+                        text = el.text
+                        cell_len = len(text.strip()) if text else 0
+                    else:
+                        cell_len = len("".join(el.itertext()).strip())
+                    if len(tr_stack) == 1:
+                        col_counts[tr_stack[0]] += 1
+                        total_text += cell_len
+                    else:
+                        for ridx in tr_stack:
+                            col_counts[ridx] += 1
+                        total_text += cell_len * len(tr_stack)
+            elif tag == "tr":
+                ridx = len(col_counts)
+                col_counts.append(0)
+                if len(el):
+                    tr_stack.append(ridx)
+                    stack.append(None)
+                else:
+                    continue
+            elif tag == "tbody":
+                has_tbody = True
+            elif tag == "thead":
+                has_thead = True
+            elif tag == "table":
+                has_nested_table = True
+            elif tag == "caption":
+                has_caption = True
+
+            if len(el):
+                if not has_thead and not has_first_row_th:
+                    for ch in el:
+                        if ch.tag == "tr":
+                            for cell in ch:
+                                if cell.tag == "th":
+                                    has_first_row_th = True
+                                    break
+                            break
+                stack.extend(reversed(el))
+
+        if not col_counts:
+            return False
+
         score = 0
-        
+
         # Check for thead and tbody
-        has_thead = len(table.xpath(".//thead")) > 0
-        has_tbody = len(table.xpath(".//tbody")) > 0
         if has_thead:
             score += 2
         if has_tbody:
             score += 1
-        
+
         # Check for th elements
-        th_count = len(table.xpath(".//th"))
-        if th_count > 0:
+        if has_th:
             score += 2
-            if has_thead or table.xpath(".//tr[1]/th"):
+            if has_thead or has_first_row_th:
                 score += 1
-        
+
         # Check for nested tables (negative indicator)
-        if len(table.xpath(".//table")) > 0:
+        if has_nested_table:
             score -= 3
-        
+
         # Role attribute check
         role = table.get("role", "").lower()
         if role in {"presentation", "none"}:
             score -= 3
-        
+
         # Column consistency
-        rows = table.xpath(".//tr")
-        if not rows:
-            return False
-        
-        col_counts = [len(row.xpath(".//td|.//th")) for row in rows]
-        if col_counts:
-            avg_cols = sum(col_counts) / len(col_counts)
-            variance = sum((c - avg_cols)**2 for c in col_counts) / len(col_counts)
-            if variance < 1:
-                score += 2
-        
+        row_count = len(col_counts)
+        avg_cols = sum(col_counts) / row_count
+        variance = sum((c - avg_cols) ** 2 for c in col_counts) / row_count
+        if variance < 1:
+            score += 2
+
         # Caption and summary
-        if table.xpath(".//caption"):
+        if has_caption:
             score += 2
         if table.get("summary"):
             score += 1
-        
+
         # Text density
-        total_text = sum(
-            len(''.join(cell.itertext()).strip()) 
-            for row in rows 
-            for cell in row.xpath(".//td|.//th")
-        )
-        total_tags = sum(1 for _ in table.iterdescendants())
         text_ratio = total_text / (total_tags + 1e-5)
         if text_ratio > 20:
             score += 3
         elif text_ratio > 10:
             score += 2
-        
+
         # Data attributes
         data_attrs = sum(1 for attr in table.attrib if attr.startswith('data-'))
         score += data_attrs * 0.5
-        
+
         # Size check
-        if col_counts and len(rows) >= 2:
-            avg_cols = sum(col_counts) / len(col_counts)
-            if avg_cols >= 2:
-                score += 2
-        
+        if row_count >= 2 and avg_cols >= 2:
+            score += 2
+
         threshold = kwargs.get("table_score_threshold", self.table_score_threshold)
         return score >= threshold
     
