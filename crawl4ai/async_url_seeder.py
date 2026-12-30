@@ -27,7 +27,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Union
-from urllib.parse import quote, urljoin
+from urllib.parse import quote, unquote, urljoin
 
 import httpx
 import fnmatch
@@ -1657,8 +1657,9 @@ class AsyncUrlSeeder:
                     key, value = param.split('=', 1)
                     param_parts.extend([key, value])
 
-        # Combine all parts
-        all_parts = domain_parts + path_parts + param_parts
+        # Combine all parts, decoded after the split so that an encoded
+        # separator such as %2F stays inside its part
+        all_parts = domain_parts + [unquote(p) for p in path_parts + param_parts]
 
         # Calculate scores
         scores = []
