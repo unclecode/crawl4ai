@@ -1,7 +1,12 @@
-from typing import Any, List, Optional, Dict
+from typing import Any, List, Literal, Optional, Dict
 from enum import Enum
 from pydantic import BaseModel, Field, HttpUrl, field_validator
 from utils import FilterType
+
+# Navigation wait condition, mirroring CrawlerRunConfig.wait_until. The MCP
+# tools are generated from these request schemas, so exposing the fields here
+# is what makes them available to MCP callers as well as REST callers.
+WaitUntil = Literal["commit", "domcontentloaded", "load", "networkidle"]
 
 
 class CrawlRequest(BaseModel):
@@ -78,6 +83,15 @@ class MarkdownRequest(BaseModel):
     c:   Optional[str] = Field("0",   description="Cache‑bust / revision counter")
     provider: Optional[str] = Field(None, description="LLM provider override (e.g., 'anthropic/claude-3-opus')")
     temperature: Optional[float] = Field(None, description="LLM temperature override (0.0-2.0)")
+    wait_until: WaitUntil = Field(
+        "domcontentloaded",
+        description="Navigation wait condition: commit, domcontentloaded, load, or networkidle",
+    )
+    # Capped at 60s, the same ceiling untrusted CrawlerRunConfig delays get.
+    delay_before_return_html: float = Field(
+        0.1, ge=0, le=60,
+        description="Seconds to wait after navigation before capturing the HTML (0-60)",
+    )
     # base_url removed: a request-supplied LLM endpoint was a credential-exfil
     # vector. The endpoint is derived server-side from the provider name.
 
@@ -87,6 +101,14 @@ class RawCode(BaseModel):
 
 class HTMLRequest(BaseModel):
     url: str
+    wait_until: WaitUntil = Field(
+        "domcontentloaded",
+        description="Navigation wait condition: commit, domcontentloaded, load, or networkidle",
+    )
+    delay_before_return_html: float = Field(
+        0.1, ge=0, le=60,
+        description="Seconds to wait after navigation before capturing the HTML (0-60)",
+    )
     
 class ScreenshotRequest(BaseModel):
     url: str

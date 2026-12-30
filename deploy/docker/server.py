@@ -639,7 +639,8 @@ async def get_markdown(
     # the LLM endpoint is server-derived from the provider name only.
     markdown = await handle_markdown_request(
         body.url, body.f, body.q, body.c, config, body.provider,
-        body.temperature
+        body.temperature, wait_until=body.wait_until,
+        delay_before_return_html=body.delay_before_return_html
     )
     return JSONResponse({
         "url": body.url,
@@ -664,7 +665,10 @@ async def generate_html(
     Use when you need sanitized HTML structures for building schemas or further processing.
     """
     validate_url_scheme(body.url, allow_raw=True)
-    cfg = CrawlerRunConfig()
+    cfg = CrawlerRunConfig(
+        wait_until=body.wait_until,
+        delay_before_return_html=body.delay_before_return_html,
+    )
     crawler = None
     try:
         crawler = await get_crawler(get_default_browser_config())
