@@ -2910,11 +2910,10 @@ class AsyncHTTPCrawlerStrategy(AsyncCrawlerStrategy):
                 proxy_url = self._format_proxy_url(config.proxy_config)
                 request_kwargs['proxy'] = proxy_url
 
-            if self.browser_config.method == "POST":
-                if self.browser_config.data:
-                    request_kwargs['data'] = self.browser_config.data
-                if self.browser_config.json:
-                    request_kwargs['json'] = self.browser_config.json
+            if self.browser_config.data is not None:
+                request_kwargs['data'] = self.browser_config.data
+            if self.browser_config.json is not None:
+                request_kwargs['json'] = self.browser_config.json
 
             await self.hooks['before_request'](url, request_kwargs)
 
