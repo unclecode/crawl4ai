@@ -786,3 +786,41 @@ class SemaphoreDispatcher(BaseDispatcher):
         finally:
             if self.monitor:
                 self.monitor.stop()
+
+    async def run_urls_stream(
+        self,
+        urls: List[str],
+        crawler: AsyncWebCrawler,  # noqa: F821
+        config: Union[CrawlerRunConfig, List[CrawlerRunConfig]],
+    ) -> AsyncGenerator[CrawlerTaskResult, None]:
+        self.crawler = crawler
+        if self.monitor:
+            self.monitor.start()
+
+        semaphore = asyncio.Semaphore(self.semaphore_count)
+        tasks = set()
+        for url in urls:
+            task_id = str(uuid.uuid4())
+            if self.monitor:
+                self.monitor.add_task(task_id, url)
+            tasks.add(
+                asyncio.create_task(self.crawl_url(url, config, task_id, semaphore))
+            )
+
+        try:
+            while tasks:
+                done, tasks = await asyncio.wait(
+                    tasks, return_when=asyncio.FIRST_COMPLETED
+                )
+                for task in done:
+                    yield task.result()
+        finally:
+            # Cancel and await every task owned by this stream before
+            # returning control to the caller, so closing the stream early
+            # does not leave crawls running in the background.
+            for task in tasks:
+                task.cancel()
+            if tasks:
+                await asyncio.gather(*tasks, return_exceptions=True)
+            if self.monitor:
+                self.monitor.stop()
