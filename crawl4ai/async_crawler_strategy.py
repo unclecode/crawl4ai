@@ -688,10 +688,9 @@ class AsyncPlaywrightCrawlerStrategy(AsyncCrawlerStrategy):
                             # body = await response.body()
                             # json_body = await response.json()
                             text_body = await response.text()
-                        except Exception as e:
-                            body = None
-                            # json_body = None
-                            # text_body = None
+                        except Exception:
+                            # No body to read, e.g. for a redirect
+                            text_body = None
                         captured_requests.append({
                             "event_type": "response",
                             "url": response.url,
