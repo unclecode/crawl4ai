@@ -879,6 +879,9 @@ class PruningContentFilter(RelevantContentFilter):
             )
             children = [child for child in node.children if hasattr(child, "name")]
             for child in children:
+                # Keep cells atomic in retained rows to preserve column alignment.
+                if node.name == "tr" and child.name in {"td", "th"}:
+                    continue
                 if in_sentence and child.name in self.inline_tags:
                     continue
                 self._prune_tree(child)

@@ -198,6 +198,9 @@ class PruningContentFilterLXML(PruningContentFilter):
             for child in list(node):
                 if not isinstance(child.tag, str):
                     continue
+                # Keep cells atomic in retained rows to preserve column alignment.
+                if node.tag == "tr" and child.tag in {"td", "th"}:
+                    continue
                 if in_sentence and child.tag in self.inline_tags:
                     continue
                 child_metrics = metrics.get(child)
