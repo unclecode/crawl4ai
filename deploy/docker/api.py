@@ -366,23 +366,32 @@ async def handle_markdown_request(
 
         if filter_type == FilterType.RAW:
             md_generator = DefaultMarkdownGenerator()
+        elif filter_type == FilterType.FIT:
+            md_generator = DefaultMarkdownGenerator(
+                content_filter=PruningContentFilterLXML()
+            )
+        elif filter_type == FilterType.BM25:
+            md_generator = DefaultMarkdownGenerator(
+                content_filter=BM25ContentFilter(user_query=query or "")
+            )
         else:
             # Provider by name only; base_url/api_token are server-derived.
             from llm_broker import resolve_llm
+
             _llm = resolve_llm(config, provider)
-            content_filter = {
-                FilterType.FIT: PruningContentFilterLXML(),
-                FilterType.BM25: BM25ContentFilter(user_query=query or ""),
-                FilterType.LLM: LLMContentFilter(
-                    llm_config=LLMConfig(
-                        provider=_llm["provider"],
-                        api_token=_llm["api_token"],
-                        temperature=temperature or _llm["temperature"],
-                        base_url=_llm["base_url"],
+            content_filter = LLMContentFilter(
+                llm_config=LLMConfig(
+                    provider=_llm["provider"],
+                    api_token=_llm["api_token"],
+                    temperature=(
+                        temperature
+                        if temperature is not None
+                        else _llm["temperature"]
                     ),
-                    instruction=query or "Extract main content"
-                )
-            }[filter_type]
+                    base_url=_llm["base_url"],
+                ),
+                instruction=query or "Extract main content",
+            )
             md_generator = DefaultMarkdownGenerator(content_filter=content_filter)
 
         cache_mode = CacheMode.ENABLED if cache == "1" else CacheMode.WRITE_ONLY

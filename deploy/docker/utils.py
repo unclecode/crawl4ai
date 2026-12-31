@@ -225,8 +225,9 @@ def get_llm_api_key(config: Dict, provider: Optional[str] = None) -> Optional[st
         The API key if directly configured, otherwise None to let litellm handle it
     """
     # Check if direct API key is configured (for backward compatibility)
-    if "api_key" in config["llm"]:
-        return config["llm"]["api_key"]
+    llm_cfg = (config or {}).get("llm") or {}
+    if "api_key" in llm_cfg:
+        return llm_cfg["api_key"]
     
     # Return None - litellm will automatically find the right environment variable
     return None
@@ -243,7 +244,8 @@ def validate_llm_provider(config: Dict, provider: Optional[str] = None) -> tuple
         Tuple of (is_valid, error_message)
     """
     # If a direct API key is configured, validation passes
-    if "api_key" in config["llm"]:
+    llm_cfg = (config or {}).get("llm") or {}
+    if "api_key" in llm_cfg:
         return True, ""
     
     # Otherwise, trust that litellm will find the appropriate environment variable
