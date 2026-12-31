@@ -829,20 +829,45 @@ def split_and_parse_json_objects(json_string):
     if json_string.startswith("[") and json_string.endswith("]"):
         json_string = json_string[1:-1].strip()
 
-    # Split the string into segments that look like individual JSON objects
+    # Split the string into segments that look like individual JSON objects.
+    # Braces inside a JSON string are content, not structure: extracted
+    # text routinely contains an unbalanced "{" or "}" (a code fragment, a
+    # template placeholder), and counting those truncated the object at
+    # the brace and lost every following object with it. Track string
+    # state (honouring backslash escapes) so only structural braces count.
     segments = []
     depth = 0
     start_index = 0
+    in_string = False
+    escaped = False
 
     for i, char in enumerate(json_string):
-        if char == "{":
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            continue
+        if char == '"' and depth > 0:
+            # Only a quote inside an object opens a JSON string; quotes in
+            # prose around the objects must not swallow the objects.
+            in_string = True
+        elif char == "{":
             if depth == 0:
                 start_index = i
             depth += 1
-        elif char == "}":
+        elif char == "}" and depth > 0:
             depth -= 1
             if depth == 0:
                 segments.append(json_string[start_index : i + 1])
+
+    if depth > 0:
+        # An object that never closes (truncated reply): report it as
+        # unparsed instead of dropping it silently, so callers can
+        # surface an error block for the lost content.
+        segments.append(json_string[start_index:].strip())
 
     # Try parsing each segment
     parsed_objects = []
