@@ -19,6 +19,7 @@ sys.path.append(parent_dir)
 
 from crawl4ai.content_filter_strategy import PruningContentFilter
 from crawl4ai.content_filter_strategy_lxml import PruningContentFilterLXML
+from crawl4ai.markdown_generation_strategy import DefaultMarkdownGenerator
 
 
 # --------------------------------------------------------------------------- #
@@ -205,6 +206,62 @@ def test_performance_faster_than_original():
     assert _norm_block_texts(old_out) == _norm_block_texts(new_out)
     # Expect a large margin; assert a conservative 2x to avoid flakiness.
     assert new_t < old_t / 2, f"new={new_t*1000:.1f}ms not <2x faster than old={old_t*1000:.1f}ms"
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+@pytest.mark.parametrize(
+    "filter_class", [PruningContentFilter, PruningContentFilterLXML]
+)
+def test_retained_table_rows_keep_cells(filter_class):
+    html = """
+    <html><body><main>
+    <p>These options control how the crawler scrolls a page before it reads the content.</p>
+    <table>
+      <tr><th>Parameter</th><th>Type</th><th>Default</th><th>Description</th></tr>
+      <tr><td><code>scroll_count</code></td><td><code>int</code></td>
+          <td><code>10</code></td><td>Maximum number of scrolls to perform</td></tr>
+      <tr><td>scroll_delay</td><td>float</td><td></td>
+          <td>Time to wait between successive scroll operations</td></tr>
+      <tr><td><a href="/abc">x</a></td><td></td><td></td><td></td></tr>
+    </table></main></body></html>
+    """
+    content_filter = filter_class(
+        threshold=0.48, threshold_type="fixed", min_word_threshold=0
+    )
+    blocks = content_filter.filter_content(html)
+    rows = BeautifulSoup("".join(blocks), "lxml").find_all("tr")
+    assert [
+        [
+            cell.get_text(strip=True)
+            for cell in row.find_all(["th", "td"], recursive=False)
+        ]
+        for row in rows
+    ] == [
+        ["Parameter", "Type", "Default", "Description"],
+        ["scroll_count", "int", "10", "Maximum number of scrolls to perform"],
+        [
+            "scroll_delay", "float", "",
+            "Time to wait between successive scroll operations",
+        ],
+    ]
+
+    result = DefaultMarkdownGenerator(
+        content_filter=content_filter
+    ).generate_markdown(html)
+    markdown_rows = [
+        [cell.strip() for cell in line.strip().strip("|").split("|")]
+        for line in result.fit_markdown.splitlines()
+        if line.startswith("|")
+    ]
+    assert markdown_rows == [
+        ["Parameter", "Type", "Default", "Description"],
+        ["---", "---", "---", "---"],
+        ["`scroll_count`", "`int`", "`10`", "Maximum number of scrolls to perform"],
+        [
+            "scroll_delay", "float", "",
+            "Time to wait between successive scroll operations",
+        ],
+    ]
 
 
 if __name__ == "__main__":
