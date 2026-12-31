@@ -459,13 +459,13 @@ class CosineStrategy(ExtractionStrategy):
         if len(text_chunks) == 1:
             text_chunks = [chunk.strip() for chunk in html.split("\n\n") if chunk.strip()]
 
+        if not text_chunks:
+            return []
+
         # Pre-filter documents using embeddings and semantic_filter
         text_chunks = self.filter_documents_embeddings(
             text_chunks, self.semantic_filter
         )
-
-        if not text_chunks:
-            return []
 
         # Perform clustering
         labels = self.hierarchical_clustering(text_chunks)
