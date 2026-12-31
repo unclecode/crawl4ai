@@ -33,7 +33,7 @@ def allowed_provider_families(config: Dict) -> set:
     server-only, so the exfil path stays closed); set a non-empty
     allowed_providers to lock it down further.
     """
-    cfg = config.get("llm", {}) or {}
+    cfg = (config or {}).get("llm", {}) or {}
     fams = {_family(p) for p in (cfg.get("allowed_providers") or [])}
     if cfg.get("provider"):
         fams.add(_family(cfg["provider"]))
@@ -49,8 +49,11 @@ def resolve_llm(config: Dict, requested_provider: Optional[str] = None) -> Dict:
     """
     from utils import get_llm_api_key, get_llm_base_url, get_llm_temperature
 
-    default = config["llm"]["provider"]
+    llm_cfg = (config or {}).get("llm") or {}
+    default = llm_cfg.get("provider")
     provider = requested_provider or default
+    if not provider:
+        raise LLMProviderNotAllowed("No LLM provider is configured")
 
     fams = allowed_provider_families(config)
     if fams and _family(provider) not in fams:
