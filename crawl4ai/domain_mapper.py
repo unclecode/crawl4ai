@@ -247,7 +247,9 @@ class DomainMapper:
                   params={"domain": base_domain, "sources": config.source})
 
         # ── Phase 1: Host Discovery ──────────────────────────────────────
-        hosts = await self._discover_hosts(base_domain, sources, config)
+        # Common Crawl URLs found along the way, by host, for Phase 2
+        cc_urls: Dict[str, List[str]] = {}
+        hosts = await self._discover_hosts(base_domain, sources, config, cc_urls)
         self._log("info", "Discovered {count} live hosts",
                   params={"count": len(hosts)})
 
@@ -260,7 +262,9 @@ class DomainMapper:
         all_results: List[Dict[str, Any]] = []
         scan_tasks = []
         for host in hosts:
-            scan_tasks.append(self._scan_host(host, base_domain, sources, config))
+            scan_tasks.append(
+                self._scan_host(host, base_domain, sources, config, cc_urls.get(host))
+            )
 
         host_results = await asyncio.gather(*scan_tasks, return_exceptions=True)
         for i, result in enumerate(host_results):
@@ -303,9 +307,10 @@ class DomainMapper:
     # ════════════════════════════════════════════════════════════════════════
 
     async def _discover_hosts(
-        self, base_domain: str, sources: Set[str], config: "DomainMapperConfig"
+        self, base_domain: str, sources: Set[str], config: "DomainMapperConfig",
+        cc_urls: Dict[str, List[str]],
     ) -> Set[str]:
-        """Discover all subdomains/hosts under base_domain."""
+        """Discover all subdomains/hosts under base_domain. Fills cc_urls."""
         hosts: Set[str] = {base_domain}
 
         # When include_subdomains is False, skip all subdomain discovery
@@ -323,7 +328,7 @@ class DomainMapper:
         if "wayback" in sources:
             discovery_tasks.append(("wayback", self._discover_via_wayback(base_domain, config)))
         if "cc" in sources:
-            discovery_tasks.append(("cc", self._discover_via_cc(base_domain, config)))
+            discovery_tasks.append(("cc", self._discover_via_cc(base_domain, config, cc_urls)))
 
         # Always guess common subdomains when crt is enabled
         if "crt" in sources or "probe" in sources:
@@ -419,8 +424,10 @@ class DomainMapper:
             self._log("warning", "Wayback CDX query failed: {err}", params={"err": str(e)})
         return hosts
 
-    async def _discover_via_cc(self, base_domain: str, config: "DomainMapperConfig") -> Set[str]:
-        """Extract unique hostnames from Common Crawl results."""
+    async def _discover_via_cc(
+        self, base_domain: str, config: "DomainMapperConfig", cc_urls: Dict[str, List[str]]
+    ) -> Set[str]:
+        """Discover hosts from Common Crawl and collect their URLs in cc_urls."""
         hosts: Set[str] = set()
         try:
             seeder = await self._get_seeder()
@@ -440,6 +447,7 @@ class DomainMapper:
                 host = parsed.netloc.lower().split(":")[0]
                 if host and (host == base_domain or host.endswith(f".{base_domain}")):
                     hosts.add(host)
+                    cc_urls.setdefault(host, []).append(url)
         except Exception as e:
             self._log("warning", "CC host discovery failed: {err}", params={"err": str(e)})
         return hosts
@@ -504,7 +512,8 @@ class DomainMapper:
     # ════════════════════════════════════════════════════════════════════════
 
     async def _scan_host(
-        self, host: str, base_domain: str, sources: Set[str], config: "DomainMapperConfig"
+        self, host: str, base_domain: str, sources: Set[str], config: "DomainMapperConfig",
+        cc_urls: Optional[List[str]] = None,
     ) -> List[Dict[str, Any]]:
         """Run all enabled sources against a single host."""
         results: List[Dict[str, Any]] = []
@@ -614,6 +623,16 @@ class DomainMapper:
                         "status": "valid",
                         "head_data": {},
                     })
+
+        # Add the Common Crawl URLs of this host
+        for url in cc_urls or []:
+            results.append({
+                "url": url,
+                "host": host,
+                "source": "cc",
+                "status": "valid",
+                "head_data": {},
+            })
 
         return results
 
