@@ -21,6 +21,7 @@ HTML = """<html><body>
         ("https://okul.meb.k12.tr/", "meb.k12.tr"),
         ("https://www.mofa.go.jp/", "mofa.go.jp"),
         ("https://www.korea.go.kr/", "korea.go.kr"),
+        ("https://www.example.me.kr/", "example.me.kr"),
         # Already handled, or ordinary sites that share one of the labels
         ("https://www.meb.gov.tr/", "meb.gov.tr"),
         ("https://www.bel.tr/", "bel.tr"),

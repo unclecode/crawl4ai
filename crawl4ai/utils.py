@@ -2603,12 +2603,13 @@ def quick_extract_links(html: str, base_url: str) -> Dict[str, List[Dict[str, st
 # Second-level labels that a country registry sells names under, so the site is
 # one label further left: ankara.bel.tr, not bel.tr. Keyed by country because the
 # same label can be an ordinary site elsewhere (web.de). Source: publicsuffix.org
+# Geographic labels (tokyo.jp, seoul.kr, nc.tr) are not listed.
 _COUNTRY_SECOND_LEVEL_LABELS = {
     "tr": frozenset(
         "av bbs bel biz dr gen info k12 kep name pol tel tsk tv web".split()
     ),
     "jp": frozenset("ed go gr lg ne or".split()),
-    "kr": frozenset("es go hs kg ms ne or pe re sc".split()),
+    "kr": frozenset("ai es go hs io it kg me ms ne or pe re sc".split()),
 }
 
 
