@@ -397,6 +397,10 @@ class CosineStrategy(ExtractionStrategy):
         Returns:
             NumPy array of cluster labels.
         """
+        # Clustering needs at least two sentences
+        if len(sentences) < 2:
+            return np.ones(len(sentences), dtype=int)
+
         # Get embeddings
         from scipy.cluster.hierarchy import linkage, fcluster
         from scipy.spatial.distance import pdist
@@ -455,13 +459,13 @@ class CosineStrategy(ExtractionStrategy):
         if len(text_chunks) == 1:
             text_chunks = [chunk.strip() for chunk in html.split("\n\n") if chunk.strip()]
 
+        if not text_chunks:
+            return []
+
         # Pre-filter documents using embeddings and semantic_filter
         text_chunks = self.filter_documents_embeddings(
             text_chunks, self.semantic_filter
         )
-
-        if not text_chunks:
-            return []
 
         # Perform clustering
         labels = self.hierarchical_clustering(text_chunks)
@@ -481,6 +485,10 @@ class CosineStrategy(ExtractionStrategy):
             {"index": int(idx), "tags": [], "content": " ".join(filtered_clusters[idx])}
             for idx in sorted(filtered_clusters)
         ]
+
+        # The tag classifier fails on an empty batch
+        if not cluster_list:
+            return []
 
         if self.verbose:
             print(f"[LOG] 🚀 Assign tags using {self.device}")
