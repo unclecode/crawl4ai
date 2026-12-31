@@ -14,6 +14,7 @@ import hashlib
 from .js_snippet import load_js_script
 from .config import DOWNLOAD_PAGE_TIMEOUT
 from .async_configs import BrowserConfig, CrawlerRunConfig
+from .user_agent_generator import UAGen, ValidUAGenerator
 from .utils import get_chromium_path
 import warnings
 from contextvars import ContextVar
@@ -1305,12 +1306,9 @@ class BrowserManager:
                 ] = self.config.downloads_path
 
         # Handle user agent and browser hints
-        if self.config.user_agent:
-            combined_headers = {"User-Agent": self.config.user_agent}
-            if self.config.browser_hint:
-                combined_headers["sec-ch-ua"] = self.config.browser_hint
-            combined_headers.update(self.config.headers)
-            await context.set_extra_http_headers(combined_headers)
+        user_agent = getattr(context, "_crawl4ai_user_agent", None) or self.config.user_agent
+        if user_agent:
+            await context.set_extra_http_headers(self.user_agent_headers(user_agent))
 
         # Add default cookie (skip for raw:/file:// URLs which are not valid cookie URLs)
         cookie_url = None
@@ -1359,6 +1357,29 @@ class BrowserManager:
             for script in self.config.init_scripts:
                 await context.add_init_script(script)
 
+    def crawl_user_agent(self, crawlerRunConfig: CrawlerRunConfig = None) -> Optional[str]:
+        """The user agent a crawl asks for, or None to keep the one of the browser."""
+        if crawlerRunConfig is None:
+            return None
+        if crawlerRunConfig.user_agent:
+            return crawlerRunConfig.user_agent
+        if crawlerRunConfig.magic or crawlerRunConfig.user_agent_mode == "random":
+            return ValidUAGenerator().generate(
+                **(crawlerRunConfig.user_agent_generator_config or {})
+            )
+        return None
+
+    def user_agent_headers(self, user_agent: str) -> Dict[str, str]:
+        """The browser's extra headers, with a user agent and its sec-ch-ua."""
+        headers = {"User-Agent": user_agent, **self.config.headers}
+        # A sec-ch-ua that the user set is left alone
+        if headers.get("sec-ch-ua") in (None, self.config.browser_hint):
+            headers.pop("sec-ch-ua", None)
+            hint = UAGen.generate_client_hints(user_agent)
+            if hint:
+                headers["sec-ch-ua"] = hint
+        return headers
+
     async def create_browser_context(self, crawlerRunConfig: CrawlerRunConfig = None):
         """
         Creates and returns a new browser context with configured settings.
@@ -1380,7 +1401,10 @@ class BrowserManager:
                 "creating new contexts."
             )
         # Base settings
-        user_agent = self.config.headers.get("User-Agent", self.config.user_agent) 
+        crawl_user_agent = self.crawl_user_agent(crawlerRunConfig)
+        user_agent = self.config.headers.get(
+            "User-Agent", crawl_user_agent or self.config.user_agent
+        )
         viewport_settings = {
             "width": self.config.viewport_width,
             "height": self.config.viewport_height,
@@ -1480,6 +1504,8 @@ class BrowserManager:
 
         # Create and return the context with all settings
         context = await self.browser.new_context(**context_settings)
+        if crawlerRunConfig:
+            context._crawl4ai_user_agent = crawl_user_agent
 
         # Build dynamic blocking list based on config flags
         to_block = []
@@ -1534,10 +1560,18 @@ class BrowserManager:
         else:
             sig_dict["geolocation"] = None
 
+        # The mode, not the random result, so equal crawls still share a context
+        sig_dict["user_agent"] = crawlerRunConfig.user_agent
+        sig_dict["user_agent_mode"] = crawlerRunConfig.user_agent_mode
+        sig_dict["user_agent_generator_config"] = (
+            crawlerRunConfig.user_agent_generator_config
+        )
+
         # Fields that flow into setup_context() as init scripts
         sig_dict["override_navigator"] = crawlerRunConfig.override_navigator
         sig_dict["simulate_user"] = crawlerRunConfig.simulate_user
         sig_dict["magic"] = crawlerRunConfig.magic
+        sig_dict["flatten_shadow_dom"] = crawlerRunConfig.flatten_shadow_dom
 
         # Browser version — bumped on recycle to force new browser instance
         sig_dict["_browser_version"] = self._browser_version
