@@ -2326,14 +2326,29 @@ def fast_format_html(html_string):
 
 
 
-def _lowercase_host(netloc: str) -> str:
-    """Lowercase the host of a netloc, leaving any userinfo as written.
+_DEFAULT_PORTS = {'http': '80', 'https': '443', 'ws': '80', 'wss': '443', 'ftp': '21'}
+
+
+def _normalize_netloc(netloc: str, scheme: str = '') -> str:
+    """Canonicalize the host part of a netloc, leaving userinfo as written.
 
     A host is case-insensitive, but the `user:password` part in front of it is
     not: lowercasing the whole netloc rewrites credentials taken from a URL.
+    A trailing dot (`example.com.`) and an explicit default port
+    (`example.com:443` over https) name the same origin as the bare host, so
+    both are dropped; otherwise the same page is crawled twice under two
+    spellings. Non-default ports are kept.
     """
     userinfo, separator, hostport = netloc.rpartition('@')
-    return f"{userinfo}{separator}{hostport.lower()}"
+    host, colon, port = hostport.rpartition(':')
+    if not port.isdigit() or ']' in port:
+        host, colon, port = hostport, '', ''
+    host = host.lower()
+    if not host.startswith('['):
+        host = host.rstrip('.') or host
+    if port and _DEFAULT_PORTS.get(scheme.lower()) == port:
+        colon, port = '', ''
+    return f"{userinfo}{separator}{host}{colon}{port}"
 
 
 def normalize_url(
@@ -2391,7 +2406,7 @@ def normalize_url(
     parsed = urlparse(full_url)
 
     # ── netloc ──
-    netloc = _lowercase_host(parsed.netloc)
+    netloc = _normalize_netloc(parsed.netloc, parsed.scheme)
 
     # ── path ──
     # Strip duplicate slashes and trailing "/" (except root)
@@ -2463,7 +2478,7 @@ def normalize_url_for_deep_crawl(href, base_url, preserve_https=False, original_
     parsed = urlparse(full_url)
     
     # Convert hostname to lowercase
-    netloc = _lowercase_host(parsed.netloc)
+    netloc = _normalize_netloc(parsed.netloc, parsed.scheme)
     
     # Remove fragment entirely
     fragment = ''
@@ -2525,7 +2540,7 @@ def efficient_normalize_url_for_deep_crawl(href, base_url, preserve_https=False,
     # 2. Remove fragment
     normalized = urlunparse((
         parsed.scheme,
-        _lowercase_host(parsed.netloc),
+        _normalize_netloc(parsed.netloc, parsed.scheme),
         parsed.path or '/',  # Preserve trailing slash
         parsed.params,
         parsed.query,
