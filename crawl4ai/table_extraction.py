@@ -73,7 +73,14 @@ class DefaultTableExtraction(TableExtractionStrategy):
     It handles colspan and rowspan attributes to preserve table structure.
     """
     
-    def __init__(self, **kwargs):
+    def __init__(
+        self,
+        table_score_threshold: int = 7,
+        min_rows: int = 0,
+        min_cols: int = 0,
+        verbose: bool = False,
+        **kwargs,
+    ):
         """
         Initialize the default table extraction strategy.
         
@@ -81,12 +88,15 @@ class DefaultTableExtraction(TableExtractionStrategy):
             table_score_threshold (int): Minimum score for a table to be considered a data table (default: 7)
             min_rows (int): Minimum number of rows for a valid table (default: 0)
             min_cols (int): Minimum number of columns for a valid table (default: 0)
+            verbose (bool): Enable verbose logging (default: False)
             **kwargs: Additional parameters passed to parent class
         """
-        super().__init__(**kwargs)
-        self.table_score_threshold = kwargs.get("table_score_threshold", 7)
-        self.min_rows = kwargs.get("min_rows", 0)
-        self.min_cols = kwargs.get("min_cols", 0)
+        # Explicit parameters (rather than **kwargs only) so to_serializable_dict()
+        # can introspect and round-trip these fields through dump()/load().
+        super().__init__(verbose=verbose, **kwargs)
+        self.table_score_threshold = table_score_threshold
+        self.min_rows = min_rows
+        self.min_cols = min_cols
     
     def extract_tables(self, element: etree.Element, **kwargs) -> List[Dict[str, Any]]:
         """
