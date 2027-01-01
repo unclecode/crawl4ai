@@ -36,7 +36,6 @@ from crawl4ai import (
 from crawl4ai.browser_profiler import ShrinkLevel, _format_size
 from crawl4ai.config import USER_SETTINGS
 from crawl4ai.cloud import cloud_cmd
-from litellm import completion
 from pathlib import Path
 
 
@@ -85,6 +84,8 @@ def setup_llm_config() -> tuple[str, str]:
     return provider, token
 
 async def stream_llm_response(url: str, markdown: str, query: str, provider: str, token: str):
+    from litellm import completion
+
     response = completion(
         model=provider,
         api_key=token,
