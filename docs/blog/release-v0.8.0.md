@@ -228,7 +228,7 @@ Various fixes to cache validation and persistence.
 
 ## Full Changelog
 
-See [CHANGELOG.md](../CHANGELOG.md) for complete version history.
+See [CHANGELOG.md](../../CHANGELOG.md) for complete version history.
 
 ---
 
