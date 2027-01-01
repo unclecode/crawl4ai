@@ -1,8 +1,11 @@
-"""Unit tests for DomainMapper: soft-404, robots.txt, feeds, normalization, nonsense filter."""
+"""Unit tests for DomainMapper: soft-404, robots.txt, feeds, Common Crawl, normalization, nonsense filter."""
 import asyncio
 import hashlib
+import json
+import httpx
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
+from crawl4ai.async_configs import DomainMapperConfig
 from crawl4ai.domain_mapper import (
     DomainMapper,
     Soft404Fingerprint,
@@ -346,6 +349,56 @@ class TestCrtShParsing:
         from crawl4ai.async_configs import DomainMapperConfig
         hosts = await mapper._discover_via_crt("example.com", DomainMapperConfig())
         assert hosts == set()
+
+
+# ════════════════════════════════════════════════════════════════════════
+#  Common Crawl URLs
+# ════════════════════════════════════════════════════════════════════════
+
+class TestCommonCrawlSource:
+
+    @staticmethod
+    async def _scan(tmp_path, source, dead_hosts=()):
+        """Scan example.com against a fake web that knows two crawled pages."""
+        pages = ["https://example.com/guide", "https://docs.example.com/start"]
+
+        def respond(request):
+            if request.url.host in dead_hosts:
+                raise httpx.ConnectError("host is down", request=request)
+            if request.url.host == "index.commoncrawl.org":
+                return httpx.Response(
+                    200, text="\n".join(json.dumps({"url": u}) for u in pages)
+                )
+            if request.url.host == "web.archive.org":
+                return httpx.Response(200, text="\n".join(pages))
+            return httpx.Response(200)
+
+        config = DomainMapperConfig(
+            source=source, extract_head=False, soft_404_detection=False
+        )
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            async with DomainMapper(client=client, base_directory=tmp_path) as mapper:
+                seeder = await mapper._get_seeder()
+                seeder.index_id = "CC-MAIN-TEST"  # don't look up the latest index
+                results = await mapper.scan("example.com", config)
+        return sorted((r["url"], r["host"], r["source"]) for r in results)
+
+    @pytest.mark.asyncio
+    async def test_cc_urls_are_returned(self, tmp_path):
+        assert await self._scan(tmp_path, "cc") == [
+            ("https://docs.example.com/start", "docs.example.com", "cc"),
+            ("https://example.com/guide", "example.com", "cc"),
+        ]
+
+    @pytest.mark.asyncio
+    async def test_cc_is_merged_with_other_sources(self, tmp_path):
+        results = await self._scan(tmp_path, "cc+wayback")
+        assert [source for _, _, source in results] == ["cc+wayback", "cc+wayback"]
+
+    @pytest.mark.asyncio
+    async def test_cc_urls_of_a_dead_host_are_dropped(self, tmp_path):
+        results = await self._scan(tmp_path, "cc", dead_hosts={"docs.example.com"})
+        assert [url for url, _, _ in results] == ["https://example.com/guide"]
 
 
 # ════════════════════════════════════════════════════════════════════════
