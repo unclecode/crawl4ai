@@ -118,12 +118,21 @@ _BLOCK_PAGE_MAX_SIZE = 5000   # 403 + short page = likely block
 _EMPTY_CONTENT_THRESHOLD = 100  # 200 + near-empty = JS-blocked render
 
 
+_HTML_OPENING_TAG_RE = re.compile(
+    r'^<(?:!doctype\b|!--|html\b|head\b|body\b|title\b|meta\b|link\b|style\b|'
+    r'script\b|noscript\b|div\b|span\b|p\b|h[1-6]\b|center\b|main\b|section\b|'
+    r'article\b|header\b|footer\b|nav\b|form\b|table\b|ul\b|ol\b|pre\b|iframe\b)',
+    re.IGNORECASE,
+)
+_XML_OPENING_TAG_RE = re.compile(r'^<\?xml\b|^<[A-Za-z_][\w:.-]*(?:[\s/>]|$)')
+
+
 def _looks_like_data(html: str) -> bool:
     """Check if content looks like a JSON/XML API response (not an HTML block page)."""
     stripped = html.strip()
     if not stripped:
         return False
-    # Raw JSON/XML (not wrapped in HTML)
+    # Raw JSON (not wrapped in HTML)
     if stripped[0] in ('{', '['):
         return True
     # Browser-rendered JSON: browsers wrap raw JSON in <html><body><pre>{...}</pre>
@@ -131,8 +140,11 @@ def _looks_like_data(html: str) -> bool:
         if re.search(r'<body[^>]*>\s*<pre[^>]*>\s*[{\[]', stripped[:500], re.IGNORECASE):
             return True
         return False
-    # Other XML-like content
-    return stripped[0] == '<'
+    # HTML fragments omitting <html>/<!DOCTYPE> (e.g. <head>, <body>, <div>) are HTML, not XML
+    if _HTML_OPENING_TAG_RE.match(stripped):
+        return False
+    # Other XML-like content (<?xml ...>, <rss>, <feed>, <response>, etc.)
+    return bool(_XML_OPENING_TAG_RE.match(stripped))
 
 
 def _structural_integrity_check(html: str) -> Tuple[bool, str]:
