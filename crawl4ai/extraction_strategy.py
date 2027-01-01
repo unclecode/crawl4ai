@@ -317,6 +317,11 @@ class CosineStrategy(ExtractionStrategy):
             if sim >= self.sim_threshold
         ]
 
+        if len(filtered_docs) > at_least_k:
+            # Prefer earlier chunks on ties, then restore page order for clustering.
+            best = np.argsort(-similarities, kind="stable")[:at_least_k]
+            return [documents[i] for i in sorted(best)]
+
         # If the number of filtered documents is less than at_least_k, sort remaining documents by similarity
         if len(filtered_docs) < at_least_k:
             remaining_docs = [
@@ -327,10 +332,7 @@ class CosineStrategy(ExtractionStrategy):
             remaining_docs.sort(key=lambda x: x[1], reverse=True)
             filtered_docs.extend(remaining_docs[: at_least_k - len(filtered_docs)])
 
-        # Extract the document texts from the tuples
-        filtered_docs = [doc for doc, _ in filtered_docs]
-
-        return filtered_docs[:at_least_k]
+        return [doc for doc, _ in filtered_docs]
 
     def get_embeddings(
         self, sentences: List[str], batch_size=None, bypass_buffer=False
