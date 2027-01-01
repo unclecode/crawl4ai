@@ -53,7 +53,7 @@ We also replaced the `eval()` in `/config/dump` with Pydantic-validated JSON inp
 
 ### DomainMapper
 
-DomainMapper discovers URLs across an entire domain in one pass, combining multiple discovery sources. It supports an `include_subdomains` flag to widen or narrow the crawl boundary, and a per-source timeout so a single slow source cannot stall the whole map. See the [Domain Mapping guide](../core/domain-mapping.md).
+DomainMapper discovers URLs across an entire domain in one pass, combining multiple discovery sources. It supports an `include_subdomains` flag to widen or narrow the crawl boundary, and a per-source timeout so a single slow source cannot stall the whole map. See the [Domain Mapping guide](../md_v2/core/domain-mapping.md).
 
 ### arun_many config-list in the Docker API
 
