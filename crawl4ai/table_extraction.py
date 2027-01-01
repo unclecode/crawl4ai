@@ -8,6 +8,7 @@ The strategy pattern allows for flexible table extraction methods while maintain
 from abc import ABC, abstractmethod
 from typing import Dict, List, Optional, Any, Union, Tuple
 from lxml import etree
+from lxml.cssselect import CSSSelector
 import re
 import json
 from .types import LLMConfig, create_llm_config
@@ -1312,48 +1313,27 @@ Return only a JSON array of extracted tables following the specified format."""
         return self._merge_chunk_results(chunk_results)
     
     def _css_to_xpath_select(self, element: etree.Element, css_selector: str) -> List[etree.Element]:
-        """
-        Convert CSS selector to XPath and select elements.
-        This is a basic implementation - for complex CSS selectors, 
-        consider using cssselect library.
-        
+        """Select elements matching a CSS selector using ``lxml.cssselect``.
+
         Args:
-            element: Root element to search from
-            css_selector: CSS selector string
-            
+            element: Root element to search from.
+            css_selector: CSS selector string.
+
         Returns:
-            List of selected elements
+            List of selected elements, or an empty list if the selector is
+            empty or invalid.
         """
-        # Basic CSS to XPath conversion
-        # This handles simple cases like "div", ".class", "#id", "div.class"
-        xpath = css_selector
-        
-        # Handle ID selector
-        if css_selector.startswith('#'):
-            xpath = f".//*[@id='{css_selector[1:]}']"
-        # Handle class selector
-        elif css_selector.startswith('.'):
-            xpath = f".//*[contains(@class, '{css_selector[1:]}')]"
-        # Handle element with class
-        elif '.' in css_selector:
-            parts = css_selector.split('.')
-            element_name = parts[0]
-            class_name = parts[1]
-            xpath = f".//{element_name}[contains(@class, '{class_name}')]"
-        # Handle element with ID
-        elif '#' in css_selector:
-            parts = css_selector.split('#')
-            element_name = parts[0]
-            id_value = parts[1]
-            xpath = f".//{element_name}[@id='{id_value}']"
-        # Handle simple element selector
-        else:
-            xpath = f".//{css_selector}"
-        
+        if not css_selector or not css_selector.strip():
+            return []
+
         try:
-            return element.xpath(xpath)
+            selector = CSSSelector(css_selector, translator="html")
+            return selector(element)
         except Exception as e:
-            self._log("warning", f"XPath conversion failed for selector '{css_selector}': {str(e)}")
+            self._log(
+                "warning",
+                f"CSS selector selection failed for '{css_selector}': {str(e)}",
+            )
             return []
     
     def _validate_table_structure(self, table: Dict) -> bool:
