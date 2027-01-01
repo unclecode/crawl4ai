@@ -404,3 +404,95 @@ class TestHomepageLinkExtraction:
         # Should include link tags
         assert any("/es/" in u for u in urls)
         assert any("/features" in u for u in urls)
+
+
+# ════════════════════════════════════════════════════════════════════════
+#  _scan_host robots & probe Source Isolation
+# ════════════════════════════════════════════════════════════════════════
+
+class TestScanHostRobotsAndProbeSources:
+
+    @pytest.mark.asyncio
+    async def test_robots_source_only_probes_robots_paths_with_robots_attribution(self):
+        from crawl4ai.async_configs import DomainMapperConfig
+        from crawl4ai.domain_mapper import DEFAULT_PROBE_PATHS
+
+        mapper = DomainMapper.__new__(DomainMapper)
+        mapper.logger = None
+        mapper._scan_robots_txt = AsyncMock(return_value=([], ["/secret", "/internal"]))
+        mapper._probe_paths = AsyncMock(return_value=["https://example.com/secret", "https://example.com/internal"])
+
+        config = DomainMapperConfig(
+            soft_404_detection=False,
+            probe_paths=["/custom-probe"],
+        )
+        results = await mapper._scan_host("example.com", "example.com", {"robots"}, config)
+
+        mapper._probe_paths.assert_awaited_once()
+        probed_paths = mapper._probe_paths.await_args.args[1]
+        assert probed_paths == ["/secret", "/internal"]
+        assert "/custom-probe" not in probed_paths
+        assert not any(p in probed_paths for p in DEFAULT_PROBE_PATHS)
+        assert [r["source"] for r in results] == ["robots", "robots"]
+
+    @pytest.mark.asyncio
+    async def test_robots_source_with_empty_paths_skips_probing(self):
+        from crawl4ai.async_configs import DomainMapperConfig
+
+        mapper = DomainMapper.__new__(DomainMapper)
+        mapper.logger = None
+        mapper._scan_robots_txt = AsyncMock(return_value=([], []))
+        mapper._probe_paths = AsyncMock(return_value=[])
+
+        config = DomainMapperConfig(soft_404_detection=False)
+        results = await mapper._scan_host("example.com", "example.com", {"robots"}, config)
+
+        mapper._probe_paths.assert_not_awaited()
+        assert results == []
+
+    @pytest.mark.asyncio
+    async def test_probe_and_robots_sources_keep_separate_attribution_and_merge_overlap(self):
+        from crawl4ai.async_configs import DomainMapperConfig
+
+        mapper = DomainMapper.__new__(DomainMapper)
+        mapper.logger = None
+        mapper._scan_robots_txt = AsyncMock(return_value=([], ["/secret", "/shared"]))
+
+        async def fake_probe(host, paths, soft_404_fp, cfg):
+            if "/secret" in paths:
+                return ["https://example.com/secret", "https://example.com/shared"]
+            return ["https://example.com/about", "https://example.com/shared"]
+
+        mapper._probe_paths = AsyncMock(side_effect=fake_probe)
+
+        config = DomainMapperConfig(soft_404_detection=False)
+        results = await mapper._scan_host("example.com", "example.com", {"probe", "robots"}, config)
+        deduped = mapper._normalize_and_dedup(results, "example.com")
+        sources_by_url = {r["url"]: r["source"] for r in deduped}
+
+        assert sources_by_url["https://example.com/about"] == "probe"
+        assert sources_by_url["https://example.com/secret"] == "robots"
+        assert sources_by_url["https://example.com/shared"] == "probe+robots"
+
+    @pytest.mark.asyncio
+    async def test_probe_source_only_skips_robots_txt_and_uses_default_plus_custom_paths(self):
+        from crawl4ai.async_configs import DomainMapperConfig
+        from crawl4ai.domain_mapper import DEFAULT_PROBE_PATHS
+
+        mapper = DomainMapper.__new__(DomainMapper)
+        mapper.logger = None
+        mapper._scan_robots_txt = AsyncMock(return_value=([], ["/secret"]))
+        mapper._probe_paths = AsyncMock(return_value=["https://example.com/about", "https://example.com/custom-probe"])
+
+        config = DomainMapperConfig(
+            soft_404_detection=False,
+            probe_paths=["/custom-probe"],
+        )
+        results = await mapper._scan_host("example.com", "example.com", {"probe"}, config)
+
+        mapper._scan_robots_txt.assert_not_awaited()
+        mapper._probe_paths.assert_awaited_once()
+        probed_paths = mapper._probe_paths.await_args.args[1]
+        assert probed_paths == list(dict.fromkeys([*DEFAULT_PROBE_PATHS, "/custom-probe"]))
+        assert [r["source"] for r in results] == ["probe", "probe"]
+
