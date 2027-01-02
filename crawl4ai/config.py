@@ -150,7 +150,7 @@ USER_SETTINGS = {
     },
     "JSON_ENSURE_ASCII": {
         "default": True,
-        "description": "Whether to escape non-ASCII characters in JSON output (False preserves Unicode like 'š', True escapes as '\\u0161')",
+        "description": "Whether to escape non-ASCII characters in JSON output (False preserves U+0161, True escapes it as '\\u0161')",
         "type": "boolean"
     }
 }

@@ -131,6 +131,25 @@ class TestJsonEnsureAsciiConfig:
         assert USER_SETTINGS["JSON_ENSURE_ASCII"]["default"] is True
         assert USER_SETTINGS["JSON_ENSURE_ASCII"]["type"] == "boolean"
 
+    @pytest.mark.parametrize("args", [("list",), ("get", "JSON_ENSURE_ASCII")])
+    def test_config_output_on_gbk_stream(self, monkeypatch, args):
+        from io import BytesIO, TextIOWrapper
+
+        from click.testing import CliRunner
+        from rich.console import Console
+
+        from crawl4ai import cli
+
+        output = TextIOWrapper(BytesIO(), encoding="gbk")
+        monkeypatch.setattr(cli, "console", Console(file=output, width=200))
+        monkeypatch.setattr(cli, "get_global_config", lambda: {})
+
+        result = CliRunner().invoke(cli.config_cmd, args)
+
+        assert result.exit_code == 0, result.exception
+        output.seek(0)
+        assert "JSON_ENSURE_ASCII" in output.read()
+
     def test_ensure_ascii_true_escapes_unicode(self):
         """With ensure_ascii=True, non-ASCII chars should be escaped."""
         data = {"name": "Ján Kováč"}
