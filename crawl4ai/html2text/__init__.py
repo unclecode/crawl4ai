@@ -210,6 +210,13 @@ class HTML2Text(html.parser.HTMLParser):
     def handle_endtag(self, tag: str) -> None:
         self.handle_tag(tag, {}, start=False)
 
+    def _can_autolink(self, href: str) -> bool:
+        # Markdown's <url> shorthand has nowhere to put an anchor title.
+        anchor = self.astack[-1] if self.astack else None
+        if anchor and (anchor.get("title") or "").strip():
+            return False
+        return bool(self.absolute_url_matcher.match(href))
+
     def previousIndex(self, attrs: Dict[str, Optional[str]]) -> Optional[int]:
         """
         :type attrs: dict
@@ -595,7 +602,7 @@ class HTML2Text(html.parser.HTMLParser):
                     if (
                         self.images_to_alt
                         and escape_md(alt) == href
-                        and self.absolute_url_matcher.match(href)
+                        and self._can_autolink(href)
                     ):
                         self.o("<" + escape_md(alt) + ">")
                         self.empty_link = False
@@ -949,7 +956,7 @@ class HTML2Text(html.parser.HTMLParser):
             href = self.maybe_automatic_link
             if (
                 href == data
-                and self.absolute_url_matcher.match(href)
+                and self._can_autolink(href)
                 and self.use_automatic_links
             ):
                 self.o("<" + data + ">")
