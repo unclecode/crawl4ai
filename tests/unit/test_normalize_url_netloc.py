@@ -20,6 +20,7 @@ BASE = "https://example.com/"
     "href,expected",
     [
         ("https://EXAMPLE.com:443/a", "https://example.com/a"),
+        ("https://EXAMPLE.com/a", "https://example.com/a"),
         ("http://example.com:80/a", "http://example.com/a"),
         ("https://example.com./a", "https://example.com/a"),
         ("https://example.com.:443/a", "https://example.com/a"),
@@ -29,6 +30,14 @@ BASE = "https://example.com/"
         ("https://User:Pass@EXAMPLE.com:443/a", "https://User:Pass@example.com/a"),
         ("https://[::1]:443/a", "https://[::1]/a"),
         ("https://[::1]:8443/a", "https://[::1]:8443/a"),
+        # Empty and zero-padded ports name the default port too.
+        ("https://example.com:/a", "https://example.com/a"),
+        ("https://example.com.:/a", "https://example.com/a"),
+        ("https://example.com:0443/a", "https://example.com/a"),
+        ("http://example.com:0080/a", "http://example.com/a"),
+        ("https://example.com:08443/a", "https://example.com:8443/a"),
+        ("https://[::1]:/a", "https://[::1]/a"),
+        ("https://[::1]:0443/a", "https://[::1]/a"),
     ],
 )
 def test_normalize_url_canonicalizes_netloc(href, expected):

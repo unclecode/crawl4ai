@@ -2340,14 +2340,28 @@ def _normalize_netloc(netloc: str, scheme: str = '') -> str:
     spellings. Non-default ports are kept.
     """
     userinfo, separator, hostport = netloc.rpartition('@')
-    host, colon, port = hostport.rpartition(':')
-    if not port.isdigit() or ']' in port:
-        host, colon, port = hostport, '', ''
+    if hostport.startswith('[') and ']' in hostport:
+        # IPv6 literal: only a colon after the closing bracket starts a port.
+        host, _, rest = hostport.partition(']')
+        host += ']'
+        colon, port = (':', rest[1:]) if rest.startswith(':') else ('', '')
+        if rest and not colon:
+            host, colon, port = hostport, '', ''
+    else:
+        host, colon, port = hostport.rpartition(':')
+        if not colon or (port and not port.isdigit()):
+            host, colon, port = hostport, '', ''
     host = host.lower()
     if not host.startswith('['):
         host = host.rstrip('.') or host
-    if port and _DEFAULT_PORTS.get(scheme.lower()) == port:
-        colon, port = '', ''
+    if colon and not port:
+        # An empty port (`example.com:`) names the scheme default.
+        colon = ''
+    elif port.isdigit():
+        # Compare numerically so zero-padded spellings (`:0443`) fold too.
+        port = str(int(port))
+        if _DEFAULT_PORTS.get(scheme.lower()) == port:
+            colon, port = '', ''
     return f"{userinfo}{separator}{host}{colon}{port}"
 
 
