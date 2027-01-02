@@ -286,5 +286,79 @@ def test_crawler_param_cache_mode_is_honored(runner):
     assert _crawler_cfg(runner, "-c", "cache_mode=enabled", "-bc").cache_mode == CacheMode.BYPASS
 
 
+@pytest.mark.parametrize(
+    ("args", "expected_err"),
+    [
+        (["config", "get", "BOGUS_KEY"], "Error: Unknown setting 'BOGUS_KEY'"),
+        (
+            ["config", "set", "BOGUS_KEY", "1"],
+            "Error: Unknown setting 'BOGUS_KEY'\n"
+            "Available settings: DEFAULT_LLM_PROVIDER",
+        ),
+        (
+            ["config", "set", "BROWSER_HEADLESS", "maybe"],
+            "Error: Invalid boolean value. Use 'true' or 'false'.",
+        ),
+        (
+            ["config", "set", "CACHE_MODE", "bogus"],
+            "Error: Value must be one of: bypass, use, refresh",
+        ),
+    ],
+)
+def test_config_invalid_inputs_exit_nonzero(
+    monkeypatch, tmp_path, capsys, args, expected_err
+):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main(args=args, prog_name="crwl", standalone_mode=True)
+    captured = capsys.readouterr()
+    assert exc_info.value.code == 1
+    assert captured.out == ""
+    assert expected_err in captured.err
+    assert not (tmp_path / ".crawl4ai").exists()
+
+
+def test_config_set_unsupported_type_exits_nonzero(monkeypatch, tmp_path, capsys):
+    from crawl4ai.config import USER_SETTINGS
+
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setitem(
+        USER_SETTINGS,
+        "TEMP_INT_SETTING",
+        {"default": 1, "description": "temp", "type": "integer"},
+    )
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main(
+            args=["config", "set", "TEMP_INT_SETTING", "2"],
+            prog_name="crwl",
+            standalone_mode=True,
+        )
+    captured = capsys.readouterr()
+    assert exc_info.value.code == 1
+    assert captured.out == ""
+    assert "Error: Unsupported setting type 'integer'" in captured.err
+    assert not (tmp_path / ".crawl4ai").exists()
+
+
+def test_config_valid_get_and_set(monkeypatch, tmp_path, runner):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    res_default = runner.invoke(cli, ["config", "get", "DEFAULT_LLM_PROVIDER"])
+    assert res_default.exit_code == 0
+
+    res_bool = runner.invoke(cli, ["config", "set", "browser_headless", "false"])
+    assert res_bool.exit_code == 0
+    assert "BROWSER_HEADLESS = False" in res_bool.output
+
+    res_choice = runner.invoke(cli, ["config", "set", "CACHE_MODE", "refresh"])
+    assert res_choice.exit_code == 0
+
+    res_get = runner.invoke(cli, ["config", "get", "BROWSER_HEADLESS"])
+    assert res_get.exit_code == 0
+    assert "BROWSER_HEADLESS = False" in res_get.output
+
+    saved = yaml.safe_load((tmp_path / ".crawl4ai" / "global.yml").read_text())
+    assert saved == {"BROWSER_HEADLESS": False, "CACHE_MODE": "refresh"}
+
+
 if __name__ == '__main__':
     pytest.main(['-v', '-s', '--tb=native', __file__])

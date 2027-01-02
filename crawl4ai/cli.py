@@ -1357,15 +1357,11 @@ def config_list_cmd():
 @click.argument("key", required=True)
 def config_get_cmd(key: str):
     """Get a specific configuration setting"""
-    config = get_global_config()
-    
-    # Normalize key to uppercase
     key = key.upper()
-    
     if key not in USER_SETTINGS:
-        console.print(f"[red]Error: Unknown setting '{key}'[/red]")
-        return
-    
+        raise click.ClickException(f"Unknown setting '{key}'")
+
+    config = get_global_config()
     value = config.get(key, USER_SETTINGS[key]["default"])
     
     # Handle secret values
@@ -1381,36 +1377,33 @@ def config_get_cmd(key: str):
 @click.argument("value", required=True)
 def config_set_cmd(key: str, value: str):
     """Set a configuration setting"""
-    config = get_global_config()
-    
-    # Normalize key to uppercase
     key = key.upper()
-    
     if key not in USER_SETTINGS:
-        console.print(f"[red]Error: Unknown setting '{key}'[/red]")
-        console.print(f"[yellow]Available settings: {', '.join(USER_SETTINGS.keys())}[/yellow]")
-        return
-    
+        available = ", ".join(USER_SETTINGS.keys())
+        raise click.ClickException(
+            f"Unknown setting '{key}'\nAvailable settings: {available}"
+        )
+
     setting = USER_SETTINGS[key]
-    
-    # Type conversion and validation
     if setting["type"] == "boolean":
-        if value.lower() in ["true", "yes", "1", "y"]:
-            typed_value = True
-        elif value.lower() in ["false", "no", "0", "n"]:
+        lowered = value.lower()
+        if lowered in ("true", "yes", "1", "y"):
+            typed_value: bool | str = True
+        elif lowered in ("false", "no", "0", "n"):
             typed_value = False
         else:
-            console.print(f"[red]Error: Invalid boolean value. Use 'true' or 'false'.[/red]")
-            return
+            raise click.ClickException("Invalid boolean value. Use 'true' or 'false'.")
     elif setting["type"] == "string":
-        typed_value = value
-        
-        # Check if the value should be one of the allowed options
         if "options" in setting and value not in setting["options"]:
-            console.print(f"[red]Error: Value must be one of: {', '.join(setting['options'])}[/red]")
-            return
-    
-    # Update config
+            allowed = ", ".join(setting["options"])
+            raise click.ClickException(f"Value must be one of: {allowed}")
+        typed_value = value
+    else:
+        raise click.ClickException(
+            f"Unsupported setting type '{setting['type']}' for '{key}'"
+        )
+
+    config = get_global_config()
     config[key] = typed_value
     save_global_config(config)
     
