@@ -403,6 +403,19 @@ class ManagedBrowser:
         return paths.get(self.browser_type)
 
     async def _get_browser_path(self) -> str:
+        if self.browser_type == "blood":
+            candidate = (
+                getattr(self.browser_config, "blood_path", None)
+                or os.environ.get("BLOOD_BROWSER_PATH")
+                or shutil.which("blood-browser")
+            )
+            if not candidate:
+                raise RuntimeError(
+                    "Blood Browser executable not found. Install it from "
+                    "https://github.com/context-dot-dev/blood-browser, pass "
+                    "`blood_path=...`, set `BLOOD_BROWSER_PATH`, or pass an existing `cdp_url=...`."
+                )
+            return candidate
         browser_path = await get_chromium_path(self.browser_type)
         return browser_path
 
@@ -434,6 +447,13 @@ class ManagedBrowser:
             ]
             if self.headless:
                 flags.append("--headless")
+        elif self.browser_type == "blood":
+            flags = [
+                "serve",
+                "--cdp",
+                "--port",
+                str(self.debugging_port),
+            ]
         else:
             raise NotImplementedError(f"Browser type {self.browser_type} not supported")
         return base + flags

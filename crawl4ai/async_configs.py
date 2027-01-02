@@ -213,6 +213,7 @@ UNTRUSTED_FORBIDDEN_FIELDS = {
         "proxy", "proxy_config", "extra_args", "user_data_dir", "channel",
         "chrome_channel", "cdp_url", "debugging_port", "host", "storage_state",
         "cookies", "headers", "init_scripts", "browser_context_id", "target_id",
+        "blood_path",
     },
     "CrawlerRunConfig": {
         "js_code", "js_code_before_wait", "c4a_script", "deep_crawl_strategy",
@@ -1048,7 +1049,7 @@ class BrowserConfig:
     code will then reference these settings to initialize the browser in a consistent, documented manner.
 
     Attributes:
-        browser_type (str): The type of browser to launch. Supported values: "chromium", "firefox", "webkit".
+        browser_type (str): The type of browser to launch. Supported values: "chromium", "firefox", "webkit", "blood".
                             Default: "chromium".
         headless (bool): Whether to run the browser in headless mode (no visible GUI).
                          Default: True.
@@ -1202,9 +1203,11 @@ class BrowserConfig:
         init_scripts: List[str] = None,
         memory_saving_mode: bool = False,
         max_pages_before_recycle: int = 0,
+        blood_path: str = None,
     ):
         
-        self.browser_type = browser_type
+        self.browser_type = "blood" if browser_type == "blood-browser" else browser_type
+        self.blood_path = blood_path
         self.headless = headless
         self.browser_mode = browser_mode
         self.use_managed_browser = use_managed_browser
@@ -1219,9 +1222,11 @@ class BrowserConfig:
         self.user_data_dir = user_data_dir
         self.chrome_channel = chrome_channel or self.browser_type or "chromium"
         self.channel = channel or self.browser_type or "chromium"
-        if self.browser_type in ["firefox", "webkit"]:
+        if self.browser_type in ["firefox", "webkit", "blood"]:
             self.channel = ""
             self.chrome_channel = ""
+        if self.browser_type == "blood":
+            self.use_managed_browser = True
         if proxy:
             warnings.warn("The 'proxy' parameter is deprecated and will be removed in a future release. Use 'proxy_config' instead.", UserWarning)
         self.proxy = proxy
@@ -1365,6 +1370,7 @@ class BrowserConfig:
             "init_scripts": self.init_scripts,
             "memory_saving_mode": self.memory_saving_mode,
             "max_pages_before_recycle": self.max_pages_before_recycle,
+            "blood_path": self.blood_path,
         }
 
 
