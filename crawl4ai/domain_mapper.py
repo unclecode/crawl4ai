@@ -531,17 +531,18 @@ class DomainMapper:
         if "sitemap" in sources:
             tasks["sitemap"] = self._scan_sitemaps(host, sitemap_urls, config)
 
-        if "probe" in sources or "robots" in sources:
-            # If host has soft-404 fingerprint, add robots paths to probe (which does soft-404 checking)
-            # rather than treating them as known-good
+        if "probe" in sources:
             probe_paths = list(DEFAULT_PROBE_PATHS)
             if config.probe_paths:
                 probe_paths.extend(config.probe_paths)
-            if "robots" in sources and disallow_paths:
-                probe_paths.extend(disallow_paths)
-            # Deduplicate
             probe_paths = list(dict.fromkeys(probe_paths))
             tasks["probe"] = self._probe_paths(host, probe_paths, soft_404_fp, config)
+
+        if "robots" in sources and disallow_paths:
+            # Probe robots.txt paths through _probe_paths so soft-404 filtering still
+            # applies, while keeping their source attribution as "robots".
+            robots_paths = list(dict.fromkeys(disallow_paths))
+            tasks["robots"] = self._probe_paths(host, robots_paths, soft_404_fp, config)
 
         if "feed" in sources:
             tasks["feed"] = self._discover_feeds(host, config)
