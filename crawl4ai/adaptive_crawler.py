@@ -597,14 +597,17 @@ class StatisticalStrategy(CrawlStrategy):
             state.crawl_order.append(result.url)
     
     def _tokenize(self, text: str) -> List[str]:
-        """Simple tokenization - can be enhanced"""
-        # Remove punctuation and split
-        text = re.sub(r'[^\w\s]', ' ', text)
-        tokens = text.split()
-        
+        """Simple tokenization preserving intra-word zero-width non-joiners (ZWNJ)."""
+        # Collapse consecutive intra-word ZWNJ runs to a single separator
+        text = re.sub(r"(?<=\w)\u200c+(?=\w)", "\u200c", text)
+        # Replace non-word/non-space/non-ZWNJ characters with spaces
+        text = re.sub(r"[^\w\s\u200c]", " ", text)
+        # Strip leading, trailing, and isolated ZWNJs per token
+        tokens = [t.strip("\u200c") for t in text.split()]
+
         # Filter short tokens and stop words (basic)
         tokens = [t for t in tokens if len(t) > 2]
-        
+
         return tokens
     
     def _get_document_terms(self, crawl_result: CrawlResult) -> List[str]:
