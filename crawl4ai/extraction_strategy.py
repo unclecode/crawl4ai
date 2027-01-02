@@ -25,6 +25,7 @@ from .utils import (
     split_and_parse_json_objects,
     sanitize_input_encode,
     merge_chunks,
+    strip_xml_declaration,
 )
 from .models import * # noqa: F403
 
@@ -62,7 +63,7 @@ def _get_top_level_structure(html_content: str, max_depth: int = 3) -> str:
     so the LLM can see what top-level tags actually exist.
     """
     try:
-        tree = html.fromstring(html_content)
+        tree = html.fromstring(strip_xml_declaration(html_content))
     except Exception:
         return ""
     body = tree.xpath("//body")
@@ -2043,6 +2044,7 @@ class JsonLxmlExtractionStrategy(JsonElementExtractionStrategy):
     
     def _parse_html(self, html_content: str):
         """Parse HTML content with error recovery"""
+        html_content = strip_xml_declaration(html_content)
         try:
             parser = self.etree.HTMLParser(recover=True, remove_blank_text=True)
             return self.etree.fromstring(html_content, parser)
@@ -2317,7 +2319,7 @@ class JsonLxmlExtractionStrategy_naive(JsonElementExtractionStrategy):
     def _parse_html(self, html_content: str):
         from lxml import etree
         parser = etree.HTMLParser(recover=True)
-        return etree.fromstring(html_content, parser)
+        return etree.fromstring(strip_xml_declaration(html_content), parser)
     
     def _get_selector(self, selector_str):
         """Get a selector function that works within the context of an element"""
@@ -2448,7 +2450,7 @@ class JsonXPathExtractionStrategy(JsonElementExtractionStrategy):
         super().__init__(schema, **kwargs)
 
     def _parse_html(self, html_content: str):
-        return html.fromstring(html_content)
+        return html.fromstring(strip_xml_declaration(html_content))
 
     def _get_base_elements(self, parsed_html, selector: str):
         return parsed_html.xpath(selector)
