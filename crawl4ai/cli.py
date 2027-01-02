@@ -52,7 +52,19 @@ def get_global_config() -> dict:
         return {}
         
     with open(config_file) as f:
-        return yaml.safe_load(f) or {}
+        try:
+            config = yaml.safe_load(f) or {}
+        except (yaml.YAMLError, UnicodeDecodeError) as e:
+            reason = " ".join(line.strip() for line in str(e).splitlines())
+            raise click.ClickException(
+                f"Failed to read config file {config_file}: {reason}"
+            ) from e
+    if not isinstance(config, dict):
+        raise click.ClickException(
+            f"Failed to read config file {config_file}: "
+            f"expected 'KEY: value' settings, got {type(config).__name__}"
+        )
+    return config
 
 def save_global_config(config: dict):
     config_file = Path.home() / ".crawl4ai" / "global.yml"
