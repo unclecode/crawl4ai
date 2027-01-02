@@ -213,6 +213,7 @@ UNTRUSTED_FORBIDDEN_FIELDS = {
         "proxy", "proxy_config", "extra_args", "user_data_dir", "channel",
         "chrome_channel", "cdp_url", "debugging_port", "host", "storage_state",
         "cookies", "headers", "init_scripts", "browser_context_id", "target_id",
+        "blood_path",
     },
     "CrawlerRunConfig": {
         "js_code", "js_code_before_wait", "c4a_script", "deep_crawl_strategy",
@@ -1369,6 +1370,7 @@ class BrowserConfig:
             "init_scripts": self.init_scripts,
             "memory_saving_mode": self.memory_saving_mode,
             "max_pages_before_recycle": self.max_pages_before_recycle,
+            "blood_path": self.blood_path,
         }
 
 

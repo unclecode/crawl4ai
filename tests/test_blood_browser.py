@@ -1,7 +1,7 @@
 import asyncio
 import pytest
 
-from crawl4ai.async_configs import BrowserConfig
+from crawl4ai.async_configs import BrowserConfig, UNTRUSTED_FORBIDDEN_FIELDS
 from crawl4ai.browser_manager import ManagedBrowser
 
 
@@ -12,6 +12,8 @@ def test_browser_config_blood_sets_managed_mode():
     assert cfg.channel == ""
     assert cfg.chrome_channel == ""
     assert cfg.blood_path == "/usr/local/bin/blood-browser"
+    assert cfg.clone().blood_path == "/usr/local/bin/blood-browser"
+    assert "blood_path" in UNTRUSTED_FORBIDDEN_FIELDS["BrowserConfig"]
 
 
 def test_browser_config_blood_alias_normalizes():
