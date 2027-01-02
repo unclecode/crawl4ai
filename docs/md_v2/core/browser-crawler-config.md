@@ -49,7 +49,7 @@ class BrowserConfig:
 ### Key Fields to Note
 
 1.⠀**`browser_type`**  
-   - Options: `"chromium"`, `"firefox"`, or `"webkit"`.  
+   - Options: `"chromium"`, `"firefox"`, `"webkit"`, or `"blood"` ([Blood Browser](https://github.com/context-dot-dev/blood-browser) via CDP; use `blood_path` or `BLOOD_BROWSER_PATH` if not on `PATH`).  
    - Defaults to `"chromium"`.  
    - If you need a different engine, specify it here.
 
