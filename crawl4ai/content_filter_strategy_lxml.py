@@ -56,6 +56,7 @@ from lxml import etree
 from lxml import html as lhtml
 
 from .content_filter_strategy import PruningContentFilter
+from .utils import strip_xml_declaration
 
 # HTML void elements, taken verbatim from BeautifulSoup's LXMLTreeBuilder
 # ``empty_element_tags``. These serialize self-closed (``<br/>``) with no end
@@ -156,7 +157,9 @@ class PruningContentFilterLXML(PruningContentFilter):
             return []
 
         try:
-            root = lhtml.document_fromstring(html, parser=_HTML_PARSER)
+            root = lhtml.document_fromstring(
+                strip_xml_declaration(html), parser=_HTML_PARSER
+            )
         except (etree.ParserError, etree.LxmlError, ValueError):
             return []
 

@@ -1603,6 +1603,22 @@ def get_content_of_website_optimized(
     }
 
 
+_XML_DECLARATION = re.compile(r"^<\?xml\s[^>]*>")
+
+
+def strip_xml_declaration(html: str) -> str:
+    """
+    Drop a leading ``<?xml ... ?>`` declaration, as XHTML pages and feeds have.
+
+    lxml refuses to parse a str whose declaration names an encoding. The text is
+    already decoded, so the declaration says nothing useful. lxml does accept
+    bytes that have one, so bytes are returned as they are.
+    """
+    if not isinstance(html, str):
+        return html
+    return _XML_DECLARATION.sub("", html, count=1)
+
+
 def extract_metadata_using_lxml(html, doc=None):
     """
     Extract metadata from HTML using lxml for better performance.
@@ -1614,7 +1630,7 @@ def extract_metadata_using_lxml(html, doc=None):
 
     if doc is None:
         try:
-            doc = lxml.html.document_fromstring(html)
+            doc = lxml.html.document_fromstring(strip_xml_declaration(html))
         except Exception:
             return {}
 
@@ -2551,7 +2567,7 @@ def quick_extract_links(html: str, base_url: str) -> Dict[str, List[Dict[str, st
     from lxml.html import document_fromstring
 
     try:
-        doc = document_fromstring(html)
+        doc = document_fromstring(strip_xml_declaration(html))
     except Exception:
         return {"internal": [], "external": []}
 
@@ -3223,7 +3239,8 @@ def preprocess_html_for_schema(html_content, text_threshold=100, attr_value_thre
     try:
         # Parse HTML with error recovery
         parser = etree.HTMLParser(remove_comments=True, remove_blank_text=True)
-        tree = lhtml.fromstring(unwrap_orphaned_noscript(html_content), parser=parser)
+        html_to_parse = unwrap_orphaned_noscript(strip_xml_declaration(html_content))
+        tree = lhtml.fromstring(html_to_parse, parser=parser)
         
         # 1. Remove HEAD section (keep only BODY)
         head_elements = tree.xpath('//head')

@@ -27,6 +27,7 @@ from .utils import (
     extract_metadata_using_lxml,
     extract_page_context,
     calculate_link_intrinsic_score,
+    strip_xml_declaration,
 )
 from lxml import etree
 from lxml import html as lhtml
@@ -716,7 +717,9 @@ class LXMLWebScrapingStrategy(ContentScrapingStrategy):
 
         success = True
         try:
-            doc = lhtml.document_fromstring(unwrap_orphaned_noscript(html))
+            doc = lhtml.document_fromstring(
+                unwrap_orphaned_noscript(strip_xml_declaration(html))
+            )
             # Match BeautifulSoup's behavior of using body or full doc
             # body = doc.xpath('//body')[0] if doc.xpath('//body') else doc
             body = doc
